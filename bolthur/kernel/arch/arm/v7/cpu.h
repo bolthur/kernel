@@ -92,7 +92,7 @@
       uint32_t spsr;
       #if defined( ARM_CPU_HAS_NEON )
         uint32_t fpscr;
-        uint32_t neon[ 64 ];
+        uint64_t neon[ 32 ];
       #endif
     } reg;
     uint32_t raw[ CPU_CONTEXT_WORD_SIZE ];

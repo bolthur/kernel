@@ -197,9 +197,9 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
     #if defined( PRINT_RPC )
       DEBUG_OUTPUT( "everything already prepared!\r\n" )
     #endif
-    // set to active since it might get deactivated
+    // set to active since it might have been deactivated beforehand
     backup->active = true;
-    // set current active
+    // set current active backup pointer
     backup->thread->current_active_backup = backup;
     // return success
     return true;

@@ -132,10 +132,13 @@ static void process_start_of_frame_schedule( void ) {
       #if defined(  DWHCI_ENABLE_DEBUG )
         EARLY_STARTUP_PRINT( "Starting regularly\r\n" )
       #endif
+      // calculate target frame
+      const uint16_t actual_target = ( ( now + 1 ) & 0x3FFF );
       // set start frame number
-      slot->entry->dwhci.start_frame_num = mmio_read( PERIPHERAL_DWHCI_HOST_FRM_NUM );
+      slot->entry->dwhci.start_frame_num = now + 1;
       // just enable channel without odd frame
-      slot->characteristic |= HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 );
+      slot->characteristic |= HCD_DWHCI_CHAN_CHARACTER_ODD_FRAME( actual_target & 1 )
+        | HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 );
       // for data polling reset last tick count
       if ( DWHCI_QUEUE_POLL_STATUS_DATA == slot->entry->status ) {
         slot->entry->last_tick_count = _syscall_timer_tick_count();
@@ -397,7 +400,7 @@ void rpc_interrupt_handle(
           DWHCI_SPLIT_PHASE_NONE != entry->split_phase
           && PORT_SPEED_HIGH == configuration.host_port_speed
         ) {
-          entry->dwhci.retry_in_micro_frames = DWHCI_MICRO_FRAME_RETRY_SPLIT;
+          entry->dwhci.retry_in_micro_frames = DWHCI_MICRO_FRAME_DELAY_RETRY_SPLIT;
           continue;
         }
         // write transfer size
@@ -430,17 +433,16 @@ void rpc_interrupt_handle(
         const uint64_t tick = _syscall_timer_tick_count();
         const uint64_t difference = tick - entry->last_tick_count;
         const uint64_t passed_milliseconds = ( difference * 1000ULL ) / entry->timer_frequency;
-        // handle smaller
-        if ( passed_milliseconds < entry->poll_timeout ) {
+        // handle timeout not reached and csplit count for retry not yet reached
+        if ( DWHCI_CSPLIT_MAX_RETRY > entry->dwhci.csplit_count && passed_milliseconds < entry->poll_timeout ) {
           // reset error
           entry->error = 0;
-          // retry in 2 uframe
-          entry->dwhci.retry_in_micro_frames = DWHCI_MICRO_FRAME_INTERRUPT_SSPLIT_CSPLIT;
-          // handle csplit already set
-          if ( entry->dwhci.previous_current_frame_num ) {
-            // retry in 1 uframe
-            entry->dwhci.retry_in_micro_frames = DWHCI_MICRO_FRAME_INTERRUPT_RETRY_SPLIT;
-          }
+          // increment csplit count
+          entry->dwhci.csplit_count++;
+          // set retry
+          entry->dwhci.retry_in_micro_frames = entry->dwhci.previous_current_frame_num
+            ? DWHCI_MICRO_FRAME_DELAY_INTERRUPT_RETRY_SPLIT
+            : DWHCI_MICRO_FRAME_DELAY_INTERRUPT_SSPLIT_CSPLIT;
           // skip rest
           continue;
         }
@@ -466,8 +468,8 @@ void rpc_interrupt_handle(
           // print interrupt
           EARLY_STARTUP_PRINT( "cipt = %#"PRIx32"\r\n", cipt )
           EARLY_STARTUP_PRINT( "entry->channel = %"PRIu32"\r\n", channel )
-          EARLY_STARTUP_PRINT( "Timeout reached, cancelling current poll: %"PRIu64" >= %"PRIu64"\r\n",
-            passed_milliseconds, entry->poll_timeout)
+          EARLY_STARTUP_PRINT( "Timeout reached, cancelling current poll: %"PRIu64" >= %"PRIu64" or %d <= %"PRIu32"\r\n",
+            passed_milliseconds, entry->poll_timeout, DWHCI_CSPLIT_MAX_RETRY, entry->dwhci.csplit_count )
         //#endif
         // continue with poll cancel
         entry->status = DWHCI_QUEUE_POLL_STATUS_CANCEL;
@@ -605,14 +607,16 @@ void rpc_interrupt_handle(
       }
       // handle error
       if ( ! switch_to_next_state && entry->error ) {
-        EARLY_STARTUP_PRINT(
-          "characteristic = %#"PRIx32", transfer_status = %#"PRIx32", split_control = %#"PRIx32"\r\n",
-          mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( channel ) ),
-          mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_XFER_SIZE( channel ) ),
-          mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_SPLIT_CTRL( channel ) ) )
-        EARLY_STARTUP_PRINT(
-          "entry->error = %#x, entry->transfer_status = %#x, entry->status = %d, entry->previous_status = %d, entry->previous_transfer_status = %#x\r\n",
-          entry->error, entry->transfer_status, entry->status, entry->previous_status, entry->previous_transfer_status )
+        //#if defined( DWHCI_ENABLE_DEBUG )
+          EARLY_STARTUP_PRINT(
+            "characteristic = %#"PRIx32", transfer_status = %#"PRIx32", split_control = %#"PRIx32"\r\n",
+            mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( channel ) ),
+            mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_XFER_SIZE( channel ) ),
+            mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_SPLIT_CTRL( channel ) ) )
+          EARLY_STARTUP_PRINT(
+            "entry->error = %#x, entry->transfer_status = %#x, entry->status = %d, entry->previous_status = %d, entry->previous_transfer_status = %#x\r\n",
+            entry->error, entry->transfer_status, entry->status, entry->previous_status, entry->previous_transfer_status )
+        //#endif
         if ( DWHCI_QUEUE_POLL_STATUS_DATA == entry->status ) {
           entry->status = DWHCI_QUEUE_POLL_STATUS_DONE;
         } else {
@@ -703,11 +707,11 @@ void rpc_interrupt_handle(
       continue;
     }
     // handle no retry / continue
-    if ( entry->dwhci.retry_in_micro_frames == DWHCI_MICRO_FRAME_RETRY_INVALID && ! entry->continue_after_interrupt ) {
+    if ( entry->dwhci.retry_in_micro_frames == DWHCI_MICRO_FRAME_DELAY_RETRY_INVALID && ! entry->continue_after_interrupt ) {
       continue;
     }
     // handle retry in micro frames
-    if ( entry->dwhci.retry_in_micro_frames != DWHCI_MICRO_FRAME_RETRY_INVALID ) {
+    if ( entry->dwhci.retry_in_micro_frames != DWHCI_MICRO_FRAME_DELAY_RETRY_INVALID ) {
       // handle possible wait for next uframe
       entry->dwhci.current_frame_num = mmio_read( PERIPHERAL_DWHCI_HOST_FRM_NUM );
       // calculate passed frames
@@ -718,18 +722,26 @@ void rpc_interrupt_handle(
       const uint16_t current = entry->dwhci.current_frame_num & 0x3FFF;
       const uint16_t passed_micro_frames = ( current - start ) & 0x3FFF;
       const uint16_t micro_frames_to_wait = entry->dwhci.retry_in_micro_frames <= passed_micro_frames ?
-        entry->dwhci.retry_in_micro_frames - passed_micro_frames : 0;
+        ( uint16_t )entry->dwhci.retry_in_micro_frames - passed_micro_frames : 0;
       // cache start and current frame
-      uint16_t start_frame = entry->dwhci.start_frame_num & 0x3FFF;
-      uint16_t current_frame = entry->dwhci.current_frame_num & 0x3FFF;
-      if ( PORT_SPEED_HIGH == configuration.host_port_speed ) {
-        start_frame >>= 3;
-        current_frame >>= 3;
+      const uint16_t delta_uframe = ( entry->dwhci.current_frame_num - entry->dwhci.start_frame_num ) & 0x3FFF;
+      // default: no restart
+      bool restart = false;
+      // handle more than 4 uframes as restart for polling
+      if ( DWHCI_QUEUE_POLL_STATUS_DATA == entry->status ) {
+        restart = entry->status == DWHCI_QUEUE_POLL_STATUS_DATA && 4 < delta_uframe;
+      // handle one frame difference as restart for the rest
+      } else {
+        uint16_t start_frame = entry->dwhci.start_frame_num & 0x3FFF;
+        uint16_t current_frame = entry->dwhci.current_frame_num & 0x3FFF;
+        if ( PORT_SPEED_HIGH == configuration.host_port_speed ) {
+          start_frame >>= 3;
+          current_frame >>= 3;
+        }
+        restart = start_frame != current_frame;
       }
-      // evaluate restart
-      const bool restart = start_frame != current_frame;
       // reset retry again
-      entry->dwhci.retry_in_micro_frames = DWHCI_MICRO_FRAME_RETRY_INVALID;
+      entry->dwhci.retry_in_micro_frames = DWHCI_MICRO_FRAME_DELAY_RETRY_INVALID;
       // handle csplit retry or 2 is greater passed micro frames
       if (
         ! restart
@@ -796,6 +808,16 @@ void rpc_interrupt_handle(
         // skip rest
         continue;
       }
+      // handle missed window in data polling
+      if ( DWHCI_QUEUE_POLL_STATUS_DATA == entry->status ) {
+        // fake a nack and status done
+        entry->error |= LIBUSB_TRANSFER_ERROR_NO_ACKNOWLEDGE;
+        entry->status = DWHCI_QUEUE_POLL_STATUS_DONE;
+        // continue with channel
+        dwhci_channel_async_continue( entry );
+        // skip rest
+        continue;
+      }
       // restart ssplit
       // get now
       uint16_t now = mmio_read( PERIPHERAL_DWHCI_HOST_FRM_NUM ) & 0x3FFF;
@@ -804,7 +826,7 @@ void rpc_interrupt_handle(
       // get uframe in frame
       uint8_t uframe_in_frame = now & 0x7;
       // handle wait
-      if ( PORT_SPEED_HIGH == configuration.host_port_speed && uframe_in_frame > 4 ) {
+      if ( PORT_SPEED_HIGH == configuration.host_port_speed && 1 < uframe_in_frame ) {
         next_ssplit = ( now + ( 8 - uframe_in_frame ) ) & 0x3FFF;
       }
       // reset structure

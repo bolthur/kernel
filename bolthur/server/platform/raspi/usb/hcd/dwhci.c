@@ -583,7 +583,7 @@ response_t dwhci_channel_send_async_start_channel( channel_queue_entry_t* entry 
   #endif
   // reset a bunch of variables
   entry->dwhci.previous_current_frame_num = entry->dwhci.current_frame_num =
-    entry->dwhci.start_frame_num = 0;
+    entry->dwhci.start_frame_num = entry->dwhci.csplit_count = 0;
   // enable channel interrupt
   mmio_write( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK, mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK ) | 1U << entry->channel );
   // default interrupt mask => complete, halt and error
@@ -602,7 +602,7 @@ response_t dwhci_channel_send_async_start_channel( channel_queue_entry_t* entry 
     const uint32_t frame_num = mmio_read( PERIPHERAL_DWHCI_HOST_FRM_NUM );
     const uint16_t uframe = frame_num & 0x7;
     // handle delay frames set
-    if ( PORT_SPEED_HIGH == configuration.host_port_speed && uframe > 4 ) {
+    if ( PORT_SPEED_HIGH == configuration.host_port_speed && 1 < uframe ) {
       // calculate regular ssplit
       const uint16_t start_ssplit = ( frame_num + ( 8 - uframe ) ) & 0x3FFF;
       const uint16_t arm_uframe = ( start_ssplit - 1 ) & 0x3FFF;
@@ -693,9 +693,6 @@ response_t dwhci_channel_send_async_stop_channel( channel_queue_entry_t* entry, 
         HCD_CHANNEL_INTERRUPT_TRANSFER_COMPLETE
         | HCD_CHANNEL_INTERRUPT_HALT
         | HCD_CHANNEL_INTERRUPT_ERROR_MASK
-        | HCD_CHANNEL_INTERRUPT_ACKNOWLEDGEMENT
-        | HCD_CHANNEL_INTERRUPT_NEGATIVE_ACKNOWLEDGEMENT
-        | HCD_CHANNEL_INTERRUPT_NOT_YET
       ) );
       // enable channel interrupt
       mmio_write( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK, mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK ) | 1U << entry->channel );
@@ -1305,7 +1302,7 @@ response_t dwhci_channel_send_async(
   entry->channel_data_state = DWHCI_CHANNEL_STATE_DATA1;
   entry->setup_timeout = data->timeout;
   entry->timer_frequency = _syscall_timer_frequency();
-  entry->dwhci.retry_in_micro_frames = DWHCI_MICRO_FRAME_RETRY_INVALID;
+  entry->dwhci.retry_in_micro_frames = DWHCI_MICRO_FRAME_DELAY_RETRY_INVALID;
   // try to allocate a channel
   uint8_t channel = 0;
   result = dwhci_allocate_channel( &channel );
@@ -1713,7 +1710,7 @@ response_t dwhci_channel_poll_async(
   entry->poll_timeout = data->timeout;
   entry->timer_frequency = _syscall_timer_frequency();
   entry->poll_state = DWHCI_CHANNEL_STATE_DATA0;
-  entry->dwhci.retry_in_micro_frames = DWHCI_MICRO_FRAME_RETRY_INVALID;
+  entry->dwhci.retry_in_micro_frames = DWHCI_MICRO_FRAME_DELAY_RETRY_INVALID;
   // initialize split phase
   entry->split_phase = LIBUSB_SPEED_HIGH != data->pipe_address.speed ? DWHCI_SPLIT_PHASE_SSPLIT : DWHCI_SPLIT_PHASE_NONE;
   // try to allocate a channel

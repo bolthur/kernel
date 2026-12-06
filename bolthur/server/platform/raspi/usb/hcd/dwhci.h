@@ -26,10 +26,14 @@
 
 //#define DWHCI_ENABLE_DEBUG 1
 
-#define DWHCI_MICRO_FRAME_RETRY_INVALID 0U
-#define DWHCI_MICRO_FRAME_INTERRUPT_SSPLIT_CSPLIT 2U
-#define DWHCI_MICRO_FRAME_INTERRUPT_RETRY_SPLIT 1U
-#define DWHCI_MICRO_FRAME_RETRY_SPLIT 4U
+typedef enum {
+  DWHCI_MICRO_FRAME_DELAY_RETRY_INVALID = 0U,
+  DWHCI_MICRO_FRAME_DELAY_INTERRUPT_SSPLIT_CSPLIT = 2U,
+  DWHCI_MICRO_FRAME_DELAY_INTERRUPT_RETRY_SPLIT = 1U,
+  DWHCI_MICRO_FRAME_DELAY_RETRY_SPLIT = 4U,
+} dwhci_micro_frame_delay_t;
+
+#define DWHCI_CSPLIT_MAX_RETRY 3U
 
 typedef enum {
   DWHCI_CHANNEL_STATE_DATA0 = 0,
@@ -138,6 +142,8 @@ typedef struct channel_queue_entry {
     uint32_t previous_current_frame_num;
     /** csplit frame number */
     uint32_t current_frame_num;
+    /** csplit count */
+    uint32_t csplit_count;
     /** initial dwhci characteristic, used when restarting split transaction */
     uint32_t characteristic;
     /** initial dwhci split control, used when restarting split transaction */
@@ -147,7 +153,7 @@ typedef struct channel_queue_entry {
     /** initial dwhci dma address, used when restarting split transaction */
     uint32_t dma_address;
     /** retry current state in n micro frames */
-    uint16_t retry_in_micro_frames;
+    dwhci_micro_frame_delay_t retry_in_micro_frames;
   } dwhci;
   /** pointer to next entry */
   struct channel_queue_entry* next;

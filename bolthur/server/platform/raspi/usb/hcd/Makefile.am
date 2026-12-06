@@ -30,7 +30,6 @@ hcd_SOURCES = \
   rpc/poll/interrupt.c \
   rpc/stop/transmission.c \
   rpc/submit/message.c \
-  barrier.c \
   rpc/init.c \
   delay.c \
   dwhci.c \
