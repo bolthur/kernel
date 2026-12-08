@@ -20,10 +20,39 @@
 #ifndef _MMIO_H
 #define _MMIO_H
 
-#include <stdint.h>
+#include "barrier.h"
 
 bool mmio_init( void );
-uint32_t mmio_read( uintptr_t );
-void mmio_write( uintptr_t, uint32_t );
+
+extern void* mmio_start;
+
+/**
+ * @fn uint32_t mmio_read(uintptr_t)
+ * @brief Perform single mmio read
+ *
+ * @param address
+ * @return
+ */
+[[maybe_unused]] __no_stack_protector __attribute__((always_inline))
+static inline uint32_t mmio_read(const uintptr_t address ) {
+  const uint32_t value = *( volatile uint32_t* )( ( uintptr_t )mmio_start + address );
+  barrier_dmb();
+  return value;
+}
+
+/**
+ * @fn void mmio_write(uintptr_t, uint32_t)
+ * @brief Perform single mmio write
+ *
+ * @param address
+ * @param data
+ */
+[[maybe_unused]] __no_stack_protector __attribute__((always_inline))
+static inline void mmio_write(const uintptr_t address, const uint32_t data ) {
+  barrier_dmb();
+  *( volatile uint32_t* )( ( uintptr_t )mmio_start + address )  = data;
+  barrier_dmb();
+  barrier_isb();
+}
 
 #endif //_MMIO_H

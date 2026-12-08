@@ -2148,8 +2148,8 @@ void dwhci_enable_start_of_frame_interrupt( void ) {
   // clear possible old start of frame
   mmio_write( PERIPHERAL_DWHCI_CORE_INT_STAT, HCD_DWHCI_CORE_INT_MASK_SOF_INTR );
   // enable start of frame interrupt
-  mmio_write( PERIPHERAL_DWHCI_CORE_INT_MASK, mmio_read( PERIPHERAL_DWHCI_CORE_INT_MASK ) | (
-    HCD_DWHCI_CORE_INT_MASK_SOF_INTR ) );
+  mmio_write( PERIPHERAL_DWHCI_CORE_INT_MASK, mmio_read( PERIPHERAL_DWHCI_CORE_INT_MASK )
+    | HCD_DWHCI_CORE_INT_MASK_SOF_INTR );
 }
 
 /**
@@ -2157,8 +2157,11 @@ void dwhci_enable_start_of_frame_interrupt( void ) {
  * @brief Disable start of frame interrupt
  */
 void dwhci_disable_start_of_frame_interrupt( void ) {
-  mmio_write( PERIPHERAL_DWHCI_CORE_INT_MASK, mmio_read( PERIPHERAL_DWHCI_CORE_INT_MASK ) &
-    ~HCD_DWHCI_CORE_INT_MASK_SOF_INTR );
+  // clear possible start of frame
+  mmio_write( PERIPHERAL_DWHCI_CORE_INT_STAT, HCD_DWHCI_CORE_INT_MASK_SOF_INTR );
+  // disable start of frame interrupt
+  mmio_write( PERIPHERAL_DWHCI_CORE_INT_MASK, mmio_read( PERIPHERAL_DWHCI_CORE_INT_MASK )
+    & ~HCD_DWHCI_CORE_INT_MASK_SOF_INTR );
 }
 
 /**

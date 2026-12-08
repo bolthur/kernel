@@ -107,9 +107,6 @@ rpc_backup_t* rpc_backup_create(
 
   // get thread cpu context
   const cpu_register_context_t* cpu = thread->current_context;
-  if ( thread->current_active_backup ) {
-    cpu = thread->current_active_backup->context;
-  }
   // reserve space for backup context
   backup->context = cpu_pool_pop();
   if ( ! backup->context ) {

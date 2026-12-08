@@ -80,7 +80,8 @@ IMPORT( task_thread_current_thread )
 .endm
 
 .macro privileged_unprivileged_switch offset:req, register:req, privileged:req, unprivileged:req
-  // user mode also determined by stack is zero
+  // compare against 0, which is needed by pop register which passes either 0
+  // for user mode or stack pointer for privileged in as register
   cmp \register, #0
   // jump to unprivileged if 0
   beq \unprivileged

@@ -87,12 +87,14 @@ bool rpc_generic_restore( task_thread_t* thread ) {
   thread->state_data.data_size = backup->thread_state_data.data_size;
   // reset active rpc
   thread->current_active_backup = nullptr;
-
+  // reset interrupt handling flag
+  if ( backup->is_interrupt && backup->thread->handling_interrupt ) {
+    backup->thread->handling_interrupt = false;
+  }
   // enqueue to blocked if not active or rpc is queued ( nested )
   if ( ! task_thread_is_active( thread ) ) {
     task_queue_enqueue_blocked( thread );
   }
-
   // handle sync return on end
   if ( backup->sync_return_on_end ) {
     // populate return for sync request ( rpc raise is waiting at source )
@@ -111,7 +113,6 @@ bool rpc_generic_restore( task_thread_t* thread ) {
       ( task_state_data_t ){ .data_size = backup->sync_return_blocked_data_id }
     );
   }
-
   // debug output
   #if defined( PRINT_RPC )
     DEBUG_OUTPUT(
@@ -121,7 +122,6 @@ bool rpc_generic_restore( task_thread_t* thread ) {
     )
   #endif
   // finally remove found entry
-  const bool was_squeezed_in = backup->squeezed_in;
   list_remove_item( thread->process->rpc_queue, backup->list_item, true );
   // get first list item
   auto item = thread->process->rpc_queue->first;
@@ -133,7 +133,8 @@ bool rpc_generic_restore( task_thread_t* thread ) {
     auto const tmp = ( rpc_backup_t* )( ( uintptr_t )item->data );
     // debug output
     #if defined( PRINT_RPC )
-      DEBUG_OUTPUT( "%d: tmp = %p, tmp->active = %d\r\n", tmp->thread->process->id, ( void* )tmp, tmp->active ? 1 : 0 )
+      DEBUG_OUTPUT( "%d: tmp = %p, tmp->active = %d\r\n",
+        tmp->thread->process->id, ( void* )tmp, tmp->active ? 1 : 0 )
     #endif
     // handle not active
     if ( ! tmp->active ) {
@@ -150,10 +151,11 @@ bool rpc_generic_restore( task_thread_t* thread ) {
     // debug output
     #if defined( PRINT_RPC )
       DUMP_REGISTER( next->context )
-      DEBUG_OUTPUT( "backup->thread_state = %d, next->thread_state = %d\r\n", backup->thread_state, next->thread_state )
+      DEBUG_OUTPUT( "backup->thread_state = %d, next->thread_state = %d\r\n",
+        backup->thread_state, next->thread_state )
     #endif
     // handle no interrupt with correction of context, state and state data
-    if ( ! was_squeezed_in ) {
+    if ( ! next->prepared ) {
       // overwrite context, state and state_data after restore ( possibly wrong )
       memcpy(
         next->context,
@@ -168,7 +170,8 @@ bool rpc_generic_restore( task_thread_t* thread ) {
     // debug output
     #if defined( PRINT_RPC )
       DEBUG_OUTPUT( "next->thread_state = %d\r\n", next->thread_state )
-      DEBUG_OUTPUT( "SPSR: %#"PRIx32"\r\n", (( cpu_register_context_t* )next->context)->reg.spsr)
+      DEBUG_OUTPUT( "SPSR: %#"PRIx32"\r\n",
+        (( cpu_register_context_t* )next->context)->reg.spsr)
       DUMP_REGISTER( next->context )
       DEBUG_OUTPUT( "Preparing another queued rpc entry\r\n" )
     #endif
@@ -201,6 +204,10 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
     backup->active = true;
     // set current active backup pointer
     backup->thread->current_active_backup = backup;
+    // set handling interrupt flag if interrupt
+    if ( backup->is_interrupt ) {
+      backup->thread->handling_interrupt = true;
+    }
     // return success
     return true;
   }
@@ -273,25 +280,44 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
     // get current active rpc
     rpc_backup_t* active = backup->thread->current_active_backup;
     assert( active && active != backup );
-    // get current active item
-    list_item_t* active_item = list_lookup_data( backup->thread->process->rpc_queue, ( uintptr_t )active );
-    // debug output
-    #if defined( PRINT_RPC )
-      DEBUG_OUTPUT( "active = %#p, active_item = %#p\r\n", active, active_item )
-    #endif
     // remove current backup from list without cleanup
     if ( ! list_remove_item( backup->thread->process->rpc_queue, backup->list_item, false ) ) {
+      // debug output
       #if defined( PRINT_RPC )
         DEBUG_OUTPUT( "Unable to remove active from list without cleanup\r\n" )
       #endif
+      // return error
       return false;
     }
+    // handle already interrupt
+    if ( active->is_interrupt ) {
+      // debug output
+      #if defined( PRINT_RPC )
+        DEBUG_OUTPUT( "Already handling interrupt\r\n" )
+      #endif
+      // insert before active item
+      backup->list_item = list_insert_item_after( backup->thread->process->rpc_queue,
+        active->list_item, backup->list_item );
+      if ( ! backup->list_item ) {
+        // debug output
+        #if defined( PRINT_RPC )
+          DEBUG_OUTPUT( "Unable to insert backup before active\r\n" )
+        #endif
+        // return error
+        return false;
+      }
+      // return success
+      return true;
+    }
     // insert before active item
-    backup->list_item = list_insert_item_before( backup->thread->process->rpc_queue, active_item, backup->list_item );
+    backup->list_item = list_insert_item_before( backup->thread->process->rpc_queue,
+      active->list_item, backup->list_item );
     if ( ! backup->list_item ) {
+      // debug output
       #if defined( PRINT_RPC )
         DEBUG_OUTPUT( "Unable to insert backup before active\r\n" )
       #endif
+      // return error
       return false;
     }
     // set active to inactive
@@ -310,11 +336,16 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
     backup->squeezed_in = true;
     // debug output
     #if defined( PRINT_RPC )
-      DEBUG_OUTPUT( "enqueue rpc before current active one for %d\r\n", backup->thread->process->id )
-      DEBUG_OUTPUT( "cpu->reg.pc = %"PRIx32"\r\n", ( ( cpu_register_context_t* )backup->thread->current_context )->reg.pc )
-      DEBUG_OUTPUT( "cpu->reg.spsr = %"PRIx32"\r\n", ( ( cpu_register_context_t* )backup->thread->current_context )->reg.spsr )
-      DEBUG_OUTPUT( "cpu->reg.pc = %"PRIx32"\r\n", ( ( cpu_register_context_t* )backup->context )->reg.pc )
-      DEBUG_OUTPUT( "cpu->reg.spsr = %"PRIx32"\r\n", ( ( cpu_register_context_t* )backup->context )->reg.spsr )
+      DEBUG_OUTPUT( "enqueue rpc before current active one for %d\r\n",
+        backup->thread->process->id )
+      DEBUG_OUTPUT( "cpu->reg.pc = %"PRIx32"\r\n",
+        ( ( cpu_register_context_t* )backup->thread->current_context )->reg.pc )
+      DEBUG_OUTPUT( "cpu->reg.spsr = %"PRIx32"\r\n",
+        ( ( cpu_register_context_t* )backup->thread->current_context )->reg.spsr )
+      DEBUG_OUTPUT( "cpu->reg.pc = %"PRIx32"\r\n",
+        ( ( cpu_register_context_t* )backup->context )->reg.pc )
+      DEBUG_OUTPUT( "cpu->reg.spsr = %"PRIx32"\r\n",
+        ( ( cpu_register_context_t* )backup->context )->reg.spsr )
       DUMP_REGISTER( backup->context )
     #endif
   }

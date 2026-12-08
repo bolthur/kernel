@@ -69,6 +69,7 @@ uint64_t list_peek_back_data( list_manager_t* );
 bool list_insert_data( list_manager_t*, uint64_t );
 list_item_t* list_insert_data_before( list_manager_t*, list_item_t*, uint64_t );
 list_item_t* list_insert_item_before( list_manager_t*, list_item_t*, list_item_t* );
+list_item_t* list_insert_item_after( list_manager_t*, list_item_t*, list_item_t* );
 bool list_remove_item( list_manager_t*, list_item_t*, bool );
 bool list_remove_data( list_manager_t*, uint64_t, bool );
 size_t list_count_item( list_manager_t* );

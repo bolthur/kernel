@@ -702,6 +702,37 @@ list_item_t* list_insert_item_before( list_manager_t* list, list_item_t* item, l
 }
 
 /**
+ * @fn list_item_t* list_insert_item_after(list_manager_t*, list_item_t*, list_item_t*)
+ * @brief Wrapper to insert list item after specific item
+ * @param list list to work on
+ * @param item item where to insert after
+ * @param to_insert item to insert
+ * @return
+ */
+list_item_t* list_insert_item_after( list_manager_t* list, list_item_t* item, list_item_t* to_insert ) {
+  if ( ! list || ! item || ! to_insert ) {
+    return nullptr;
+  }
+  // cache next
+  auto const next = item->next;
+  // change next of item to to_insert
+  item->next = to_insert;
+  // set previous and next of to_insert
+  to_insert->previous = item;
+  to_insert->next = next;
+  // set previous of next if existing
+  if ( next ) {
+    next->previous = to_insert;
+  }
+  // change last pointer if item is last
+  if ( list->last == item ) {
+    list->last = to_insert;
+  }
+  // return node
+  return to_insert;
+}
+
+/**
  * @fn size_t list_count_item(list_manager_t*)
  * @brief Method to count list items
  *
