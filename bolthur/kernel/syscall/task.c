@@ -147,10 +147,6 @@ void syscall_process_fork( void* context ) {
   #if defined( PRINT_SYSCALL )
     DEBUG_OUTPUT( "process fork called\r\n" )
   #endif
-  // invalidate cache to ensure everything is within memory and flush virtual
-  // memory
-  cache_invalidate_save();
-  virt_flush_complete();
   // fork process
   task_process_t* forked = task_process_fork( task_thread_current_thread );
   // handle error

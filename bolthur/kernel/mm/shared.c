@@ -24,6 +24,7 @@
 #include "../task/process.h"
 #include "../mm/phys.h"
 #include "../mm/shared.h"
+#include "../cache.h"
 #if defined( PRINT_MM_SHARED )
   #include "../lib/inttypes.h"
   #include "../debug/debug.h"
@@ -62,6 +63,8 @@ static int32_t lookup_process( const list_item_t* a, const uint64_t b ) {
 static void cleanup_process( list_item_t* a ) {
   // get blocks
   auto const item = ( const shared_memory_entry_mapped_t* )( ( uintptr_t )a->data );
+  // clean and invalidate cache
+  cache_clean_invalidate_mva( item->start, item->size );
   // unmap address range
   virt_unmap_address_range( item->process->virtual_context, item->start, item->size, false );
   // free item

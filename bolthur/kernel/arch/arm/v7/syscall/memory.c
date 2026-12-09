@@ -75,9 +75,6 @@ void syscall_memory_shared_detach( void* context ) {
     DEBUG_OUTPUT( "syscall_memory_shared_detach( %"PRIu64" ) from %d\r\n",
       id, task_thread_current_thread->process->id )
   #endif
-  // drain possible cached stuff by performing complete flush and data cache invalidation
-  cache_invalidate_save();
-  virt_flush_complete();
   // try to detach
   if ( ! shared_memory_detach( task_thread_current_thread->process, id ) ) {
     syscall_populate_error( context, ( size_t )-EIO );

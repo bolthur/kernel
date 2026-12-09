@@ -849,7 +849,7 @@ int task_process_replace(
   memcpy_unsafe_src( image, ( void* )elf, image_size );
 
   // invalidate data cache
-  cache_invalidate_save();
+  cache_clean_invalidate_mva( ( uintptr_t )image, image_size );
   // invalidate instruction cache
   cache_invalidate_instruction_cache();
 

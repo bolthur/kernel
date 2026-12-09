@@ -1123,7 +1123,6 @@ bool v7_long_set_context( virt_context_t* ctx ) {
  */
 void v7_long_flush_complete( void ) {
   ttbcr_t ttbcr;
-
   // read ttbcr register
   __asm__ __volatile__(
     "mrc p15, 0, %0, c2, c0, 2"
@@ -1147,18 +1146,15 @@ void v7_long_flush_complete( void ) {
     : : "r" ( ttbcr.raw )
     : "cc", "memory"
   );
-
+  // barrier
+  barrier_data_sync();
   // invalidate entire unified tlb
-  __asm__ __volatile__( "mcr p15, 0, %0, c8, c7, 0" : : "r" ( 0 ) );
-  // invalidate entire data tlb
-  __asm__ __volatile__( "mcr p15, 0, %0, c8, c6, 0" : : "r" ( 0 ) );
-  // invalidate entire instruction tlb
-  __asm__ __volatile__( "mcr p15, 0, %0, c8, c5, 0" : : "r" ( 0 ) );
-  // invalidate instruction cache
-  cache_invalidate_instruction_cache();
+  __asm__ __volatile__( "mcr p15, 0, %0, c8, c3, 0" : : "r" ( 0 ) : "memory" );
   // data synchronization barrier
   barrier_data_sync();
   barrier_instruction_sync();
+  // invalidate branch predictor
+  cache_flush_branch_target();
 }
 
 /**
@@ -1706,8 +1702,6 @@ bool v7_long_destroy_context( virt_context_t* ctx, bool unmap_only ) {
   ) {
     return false;
   }
-  // invalidate caches
-  cache_invalidate_save();
   // map temporarily
   ld_global_page_directory_t* ctx_mapped = ( ld_global_page_directory_t* )
     virt_map_temporary( ctx->context, PAGE_SIZE );

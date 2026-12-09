@@ -20,8 +20,12 @@
 #ifndef _CACHE_H
 #define _CACHE_H
 
+#include <stdint.h>
+#include <stddef.h>
+
 void cache_enable( void );
 void cache_invalidate_instruction_cache( void );
-void cache_invalidate_save( void );
+void cache_clean_mva( uintptr_t, size_t );
+void cache_clean_invalidate_mva( uintptr_t, size_t );
 
 #endif
