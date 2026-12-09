@@ -440,7 +440,7 @@ void syscall_memory_translate_bus( void* context ) {
   const size_t size = ( size_t )syscall_get_parameter( context, 1 );
   // debug output
   #if defined( PRINT_SYSCALL )
-    DEBUG_OUTPUT( "syscall_memory_translate_physical( %#"PRIxPTR", %#zu )\r\n", address, size )
+    DEBUG_OUTPUT( "syscall_memory_translate_bus( %#"PRIxPTR", %#zu )\r\n", address, size )
   #endif
   // get context
   virt_context_t* virtual_context = task_thread_current_thread

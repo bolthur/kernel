@@ -34,7 +34,7 @@ extern void* mmio_start;
  * @return
  */
 [[maybe_unused]] __no_stack_protector __attribute__((always_inline))
-static inline uint32_t mmio_read(const uintptr_t address ) {
+static inline uint32_t mmio_read( const uintptr_t address ) {
   const uint32_t value = *( volatile uint32_t* )( ( uintptr_t )mmio_start + address );
   barrier_dmb();
   return value;
@@ -48,7 +48,7 @@ static inline uint32_t mmio_read(const uintptr_t address ) {
  * @param data
  */
 [[maybe_unused]] __no_stack_protector __attribute__((always_inline))
-static inline void mmio_write(const uintptr_t address, const uint32_t data ) {
+static inline void mmio_write( const uintptr_t address, const uint32_t data ) {
   barrier_dmb();
   *( volatile uint32_t* )( ( uintptr_t )mmio_start + address )  = data;
   barrier_dmb();

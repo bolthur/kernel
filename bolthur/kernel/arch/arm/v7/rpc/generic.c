@@ -21,10 +21,11 @@
 #include "../cpu.h"
 #include "../../../../mm/virt.h"
 #include "../../../../rpc/generic.h"
+#include "../../cache.h"
+#include "../../../../cache.h"
 #include "../../../../syscall.h"
 #include "../../../../timer.h"
 #include "../../../../rpc/backup.h"
-#include "../../../../rpc/data.h"
 #include "../../../../lib/assert.h"
 #include "../../../../task/queue.h"
 #if defined( PRINT_RPC )
@@ -74,6 +75,13 @@ bool rpc_generic_restore( task_thread_t* thread ) {
     backup->context,
     sizeof( cpu_register_context_t )
   );
+  // handle current thread
+  if ( backup->thread == task_thread_current_thread ) {
+    // invalidate instruction cache
+    cache_invalidate_instruction_cache();
+    // flush branch target
+    cache_flush_branch_target();
+  }
   // debug output
   #if defined( PRINT_RPC )
     DUMP_REGISTER( thread->current_context )
@@ -137,7 +145,7 @@ bool rpc_generic_restore( task_thread_t* thread ) {
         tmp->thread->process->id, ( void* )tmp, tmp->active ? 1 : 0 )
     #endif
     // handle not active
-    if ( ! tmp->active ) {
+    if ( ! tmp->active && ( ! tmp->prepared || ( tmp->prepared && tmp->thread == thread ) ) ) {
       // set next
       next = tmp;
       // break
@@ -205,9 +213,7 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
     // set current active backup pointer
     backup->thread->current_active_backup = backup;
     // set handling interrupt flag if interrupt
-    if ( backup->is_interrupt ) {
-      backup->thread->handling_interrupt = true;
-    }
+    backup->thread->handling_interrupt = backup->is_interrupt;
     // return success
     return true;
   }
@@ -298,6 +304,7 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
       // insert before active item
       backup->list_item = list_insert_item_after( backup->thread->process->rpc_queue,
         active->list_item, backup->list_item );
+      // check for error
       if ( ! backup->list_item ) {
         // debug output
         #if defined( PRINT_RPC )
@@ -312,6 +319,7 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
     // insert before active item
     backup->list_item = list_insert_item_before( backup->thread->process->rpc_queue,
       active->list_item, backup->list_item );
+    // check for error
     if ( ! backup->list_item ) {
       // debug output
       #if defined( PRINT_RPC )
@@ -332,7 +340,8 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
       backup->state_to_use = TASK_THREAD_STATE_RPC_QUEUED;
     }
     backup->thread_state_data.data_size = backup->thread->state_data.data_size;
-    memcpy( backup->context, backup->thread->current_context, sizeof( cpu_register_context_t ) );
+    memcpy( backup->context, backup->thread->current_context,
+      sizeof( cpu_register_context_t ) );
     backup->squeezed_in = true;
     // debug output
     #if defined( PRINT_RPC )
@@ -430,6 +439,13 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
   backup->active = true;
   backup->thread->handling_interrupt = backup->is_interrupt;
   backup->thread->current_active_backup = backup;
+  // handle current thread
+  if ( backup->thread == task_thread_current_thread ) {
+    // invalidate instruction cache
+    cache_invalidate_instruction_cache();
+    // flush branch target
+    cache_flush_branch_target();
+  }
   // debug output
   #if defined( PRINT_RPC )
     DUMP_REGISTER( cpu )

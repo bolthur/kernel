@@ -545,6 +545,8 @@ response_t dwhci_channel_prepare_dma( channel_queue_entry_t* entry ) {
   // debug output
   #if defined ( DWHCI_ENABLE_DEBUG )
     EARLY_STARTUP_PRINT( "Translate buffer to physical\r\n" )
+    EARLY_STARTUP_PRINT( "entry->status = %d, entry->buffer = %p\r\n",
+      entry->status, entry->buffer )
   #endif
   // translate buffer to physical bus address
   const uintptr_t phys = _syscall_memory_translate_bus(
@@ -552,11 +554,17 @@ response_t dwhci_channel_prepare_dma( channel_queue_entry_t* entry ) {
   if ( errno ) {
     // debug output
     #if defined( DWHCI_ENABLE_DEBUG )
-      EARLY_STARTUP_PRINT( "Unable to translate buffer to phys\r\n" )
+      EARLY_STARTUP_PRINT( "Unable to translate buffer to phys: %s\r\n",
+        strerror( errno ) )
     #endif
     // return result
     return HCD_RESPONSE_ERROR_IO;
   }
+  // debug output
+  #if defined( DWHCI_ENABLE_DEBUG )
+    EARLY_STARTUP_PRINT( "errno = %s, entry = %p\r\n", strerror( errno ),
+      ( void* )entry )
+  #endif
   // cache dma address
   entry->dwhci.dma_address = phys + entry->buffer_offset;
   // disable all interrupts in mask
@@ -564,7 +572,12 @@ response_t dwhci_channel_prepare_dma( channel_queue_entry_t* entry ) {
   // mask all interrupts
   mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_INT( entry->channel ), -1U );
   // set channel dma address
-  mmio_write( PERIPHERAL_DWHCI_HOST_HOST_CHAN_DMA_ADDR( entry->channel ), phys + entry->buffer_offset );
+  mmio_write( PERIPHERAL_DWHCI_HOST_HOST_CHAN_DMA_ADDR( entry->channel ),
+    entry->dwhci.dma_address );
+  // debug output
+  #if defined ( DWHCI_ENABLE_DEBUG )
+    EARLY_STARTUP_PRINT( "Done setting dma\r\n" )
+  #endif
   // return success
   return HCD_RESPONSE_OK;
 }
@@ -787,6 +800,8 @@ response_t dwhci_channel_send_async_setup( channel_queue_entry_t* entry ) {
   // push request into data buffer
   memcpy( entry->buffer, &entry_data->request, sizeof( libusb_device_request_t ) );
   #if defined( DWHCI_ENABLE_DEBUG )
+    EARLY_STARTUP_PRINT( "buffer size: %zu / %zu\r\n", entry->data_size,
+      sizeof( libusb_device_request_t ) )
     if ( entry->buffer_offset == 0 ) {
       auto const setup = (uint8_t*)entry->buffer;
       EARLY_STARTUP_PRINT(
@@ -1298,7 +1313,8 @@ response_t dwhci_channel_send_async(
   entry->message = dup_message;
   entry->message_size = sizeof( *dup_message );
   // initialize split phase
-  entry->split_phase = LIBUSB_SPEED_HIGH != data->pipe_address.speed ? DWHCI_SPLIT_PHASE_SSPLIT : DWHCI_SPLIT_PHASE_NONE;
+  entry->split_phase = LIBUSB_SPEED_HIGH != data->pipe_address.speed
+    ? DWHCI_SPLIT_PHASE_SSPLIT : DWHCI_SPLIT_PHASE_NONE;
   entry->channel_data_state = DWHCI_CHANNEL_STATE_DATA1;
   entry->setup_timeout = data->timeout;
   entry->timer_frequency = _syscall_timer_frequency();

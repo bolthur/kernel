@@ -124,19 +124,7 @@ task_thread_t* task_thread_create(
     current_context->reg.spsr |= CPSR_THUMB;
   }
   // set stack pointer
-  #if defined( PRINT_PROCESS )
-    DEBUG_OUTPUT(
-      "%#"PRIxPTR" / %#"PRIxPTR"\r\n",
-      ( uintptr_t )( stack_virtual + STACK_SIZE - sizeof( int ) ),
-      ( uintptr_t )( stack_virtual + STACK_SIZE - alignof( max_align_t ) )
-    )
-    DUMP_REGISTER(current_context);
-  #endif
-  current_context->reg.sp = stack_virtual - alignof( max_align_t );
-  #if defined( PRINT_PROCESS )
-    DEBUG_OUTPUT( "%d\r\n", alignof( max_align_t ) )
-    DUMP_REGISTER(current_context);
-  #endif
+  current_context->reg.sp = stack_virtual;
   // push back current value of fpu
   #if defined( ARM_CPU_HAS_NEON )
     __asm__ __volatile__(

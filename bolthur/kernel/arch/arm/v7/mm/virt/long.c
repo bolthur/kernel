@@ -209,9 +209,17 @@ __bootstrap void v7_long_startup_flush( void ) {
  * @param size size to map
  * @return mapped address
  */
-static uintptr_t map_temporary( uint64_t start, const size_t size ) {
+static uintptr_t map_temporary( uint64_t start, size_t size ) {
+  // determine offset
+  const uint32_t offset = start % PAGE_SIZE;
+  start -= offset;
+  size += offset;
   // find free space to map
-  uint32_t page_amount = ( uint32_t )( size / PAGE_SIZE );
+  uint32_t page_amount = ( uint32_t )( ( size + PAGE_SIZE - 1 ) / PAGE_SIZE );
+  // minimum: 1 page
+  if ( 1 > page_amount ) {
+    page_amount++;
+  }
   uint32_t found_amount = 0;
   uintptr_t start_address = 0;
   bool stop = false;
@@ -229,13 +237,7 @@ static uintptr_t map_temporary( uint64_t start, const size_t size ) {
     DEBUG_OUTPUT( "start = %#"PRIx64"\r\n", start )
   #endif
   // determine offset and subtract start
-  const uint32_t offset = start % PAGE_SIZE;
-  start -= offset;
   constexpr uint32_t table_idx_offset = LD_VIRTUAL_TABLE_INDEX( TEMPORARY_SPACE_START );
-  // minimum: 1 page
-  if ( 1 > page_amount ) {
-    page_amount++;
-  }
   // debug output
   #if defined( PRINT_MM_VIRT )
     DEBUG_OUTPUT(
@@ -279,6 +281,8 @@ static uintptr_t map_temporary( uint64_t start, const size_t size ) {
   #if defined( PRINT_MM_VIRT )
     DEBUG_OUTPUT( "Found virtual address %#"PRIxPTR"\r\n", start_address )
   #endif
+  // cache original start for later check
+  uint64_t original_start = start;
   // map amount of pages
   for ( uint32_t i = 0; i < page_amount; ++i ) {
     uintptr_t addr = start_address + i * PAGE_SIZE;
@@ -312,6 +316,10 @@ static uintptr_t map_temporary( uint64_t start, const size_t size ) {
     // set only necessary attributes
     tbl->page[ page_idx ].data.type = LD_TYPE_PAGE;
     tbl->page[ page_idx ].data.lower_attr_access = 1;
+    tbl->page[ page_idx ].data.lower_attr_shared = 0x3;
+    tbl->page[ page_idx ].data.lower_attr_memory_attribute = 3;
+    // clean cache
+    cache_clean_mva( ( uintptr_t )&tbl->page[ page_idx ], sizeof( tbl->page[ page_idx ] ) );
     // debug output
     #if defined( PRINT_MM_VIRT )
       DEBUG_OUTPUT( "tbl = %p\r\n", tbl )
@@ -337,6 +345,17 @@ static uintptr_t map_temporary( uint64_t start, const size_t size ) {
       ( uintptr_t )( start_address + offset )
     )
   #endif
+  // check translation walk
+  uint32_t par = 0;
+  __asm__ __volatile__(
+    "mcr p15, 0, %1, c7, c8, 0\n\t" // ATS1CPR: Privileged Read Translation
+    "isb\n\t"
+    "mrc p15, 0, %0, c7, c4, 0\n\t" // Read PAR
+    : "=r"( par ) : "r"( start_address ) : "memory"
+  );
+  assert( ( par & 1 ) == 0 ); // assert no fault
+  uint64_t test_phys = par & 0xFFFFF000;
+  assert( test_phys == original_start ); // assert correct mapping
   // return address with offset
   return start_address + offset;
 }
@@ -348,15 +367,17 @@ static uintptr_t map_temporary( uint64_t start, const size_t size ) {
  * @param addr address to unmap
  * @param size size
  */
-static void unmap_temporary( uintptr_t addr, const size_t size ) {
-  // determine offset and subtract start
-  uint32_t page_amount = ( uint32_t )( size / PAGE_SIZE );
-  const size_t offset = addr % PAGE_SIZE;
-  addr = addr - offset;
+static void unmap_temporary( uintptr_t addr, size_t size ) {
   // stop here if not initialized
   if ( true != virt_init_get() ) {
     return;
   }
+  // determine offset and subtract start
+  const size_t offset = addr % PAGE_SIZE;
+  addr = addr - offset;
+  size += offset;
+  uint32_t page_amount = ( uint32_t )( ( size + PAGE_SIZE - 1 ) / PAGE_SIZE );
+  // handle no page
   if ( 1 > page_amount ) {
     ++page_amount;
   }
@@ -377,8 +398,8 @@ static void unmap_temporary( uintptr_t addr, const size_t size ) {
   #if defined( PRINT_MM_VIRT )
     DEBUG_OUTPUT( "end = %#"PRIxPTR"\r\n", end )
   #endif
-  /// FIXME: INVALIDATE ONLY MAPPED AREA
-  cache_invalidate_save();
+  // clear cache
+  cache_clean_invalidate_mva( addr, page_amount * PAGE_SIZE );
   // loop and unmap
   while ( addr < end ) {
     const uint32_t table_idx = LD_VIRTUAL_TABLE_INDEX( addr ) - table_idx_offset;
@@ -391,6 +412,7 @@ static void unmap_temporary( uintptr_t addr, const size_t size ) {
     #endif
     // unmap
     tbl->page[ page_idx ].raw = 0;
+    cache_clean_mva( ( uintptr_t )&tbl->page[ page_idx ], sizeof( tbl->page[ page_idx ] ) );
     // mark as unused
     const uintptr_t tmb_frame = ( addr - TEMPORARY_SPACE_START ) / PAGE_SIZE;
     const uint32_t tmb_index = PAGE_INDEX( tmb_frame );
@@ -745,7 +767,7 @@ bool v7_long_map(
     table->page[ page_idx ].data.lower_attr_shared =
       ( memory == VIRT_MEMORY_TYPE_NORMAL ? 0x3 : 0x1 );
     table->page[ page_idx ].data.lower_attr_memory_attribute =
-      1 << 2 | ( memory == VIRT_MEMORY_TYPE_NORMAL ? 3 : 1 );
+      ( memory == VIRT_MEMORY_TYPE_NORMAL ? 3 : 1 );
   }
   // debug output
   #if defined( PRINT_MM_VIRT )
@@ -902,6 +924,10 @@ uintptr_t v7_long_map_temporary_range( const uint64_t* paddr, const size_t size 
     // set only necessary attributes
     tbl->page[ page_idx ].data.type = LD_TYPE_PAGE;
     tbl->page[ page_idx ].data.lower_attr_access = 1;
+    tbl->page[ page_idx ].data.lower_attr_shared = 0x3;
+    tbl->page[ page_idx ].data.lower_attr_memory_attribute = 3;
+    // clean cache
+    cache_clean_mva( ( uintptr_t )&tbl->page[ page_idx ], sizeof( tbl->page[ page_idx ] ) );
     // debug output
     #if defined( PRINT_MM_VIRT )
       DEBUG_OUTPUT( "tbl = %p\r\n", tbl )
@@ -918,6 +944,21 @@ uintptr_t v7_long_map_temporary_range( const uint64_t* paddr, const size_t size 
   }
   // flush address
   virt_flush_address( virt_current_kernel_context, start_address, page_amount * PAGE_SIZE );
+  // ensure correct mapping
+  for ( size_t i = 0; i < page_amount; ++i ) {
+    const uintptr_t addr = start_address + i * PAGE_SIZE;
+    // check translation walk
+    uint32_t par = 0;
+    __asm__ __volatile__(
+      "mcr p15, 0, %1, c7, c8, 0\n\t" // ATS1CPR: Privileged Read Translation
+      "isb\n\t"
+      "mrc p15, 0, %0, c7, c4, 0\n\t" // Read PAR
+      : "=r"( par ) : "r"( addr ) : "memory"
+    );
+    assert( ( par & 1 ) == 0 ); // assert no fault
+    uint64_t test_phys = par & 0xFFFFF000;
+    assert( test_phys == paddr[ i ] ); // assert correct mapping
+  }
   // return address
   return start_address;
 }
@@ -1129,8 +1170,9 @@ void v7_long_flush_complete( void ) {
 void v7_long_flush_address( uintptr_t addr, size_t size ) {
   // flush specific address
   const uintptr_t end_address = addr + size;
+  barrier_data_sync();
   while ( addr < end_address ) {
-    __asm__ __volatile__( "mcr p15, 0, %0, c8, c7, 1" :: "r"( addr ) : "memory" );
+    __asm__ __volatile__( "mcr p15, 0, %0, c8, c3, 3" :: "r"( addr ) : "memory" );
     addr += PAGE_SIZE;
   }
   // invalidate branch prediction
@@ -1183,7 +1225,7 @@ bool v7_long_prepare_temporary( virt_context_t* ctx ) {
         ctx,
         table_virtual,
         table,
-        VIRT_MEMORY_TYPE_DEVICE_STRONG,
+        VIRT_MEMORY_TYPE_NORMAL_NC,
         VIRT_PAGE_TYPE_READ | VIRT_PAGE_TYPE_WRITE
       );
       // mark as used

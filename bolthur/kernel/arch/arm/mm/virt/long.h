@@ -126,7 +126,8 @@
     struct {
       uint64_t type : 2;
 
-      uint64_t lower_attr_memory_attribute : 4;
+      uint64_t lower_attr_memory_attribute : 3;
+      uint64_t lower_attr_non_secure : 1;
       uint64_t lower_attr_access_permission : 2;
       uint64_t lower_attr_shared : 2;
       uint64_t lower_attr_access : 1;
