@@ -33,7 +33,7 @@ typedef enum {
   DWHCI_MICRO_FRAME_DELAY_RETRY_SPLIT = 4U,
 } dwhci_micro_frame_delay_t;
 
-#define DWHCI_CSPLIT_MAX_RETRY 3U
+#define DWHCI_CSPLIT_MAX_RETRY 4U
 
 typedef enum {
   DWHCI_CHANNEL_STATE_DATA0 = 0,
@@ -138,6 +138,8 @@ typedef struct channel_queue_entry {
   {
     /** ssplit frame number */
     uint32_t start_frame_num;
+    /** first csplit */
+    uint32_t first_csplit;
     /** previous csplit frame number */
     uint32_t previous_current_frame_num;
     /** csplit frame number */

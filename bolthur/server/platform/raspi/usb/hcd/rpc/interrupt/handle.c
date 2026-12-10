@@ -161,6 +161,10 @@ static void process_start_of_frame_schedule( void ) {
       // prepare characteristic
       slot->characteristic |= HCD_DWHCI_CHAN_CHARACTER_ODD_FRAME( actual_target & 1 )
         | HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 );
+      // save first csplit
+      if ( ! slot->entry->dwhci.first_csplit ) {
+        slot->entry->dwhci.first_csplit = actual_target;
+      }
     }
     // write back characteristic
     mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( channel ), slot->characteristic );
@@ -460,6 +464,12 @@ void rpc_interrupt_handle(
             entry->dwhci.start_frame_num & 0x7
           )
           EARLY_STARTUP_PRINT(
+            "FIRST CSPLIT: HFNUM = %#"PRIx32" frame=%"PRIu32" uframe=%"PRIu32"\r\n",
+            entry->dwhci.first_csplit,
+            (entry->dwhci.first_csplit >> 3) & 0x7FF,
+            entry->dwhci.first_csplit & 0x7
+          )
+          EARLY_STARTUP_PRINT(
             "CSPLIT: HFNUM = %#"PRIx32" frame=%"PRIu32" uframe=%"PRIu32"\r\n",
             entry->dwhci.current_frame_num,
             (entry->dwhci.current_frame_num >> 3) & 0x7FF,
@@ -721,7 +731,7 @@ void rpc_interrupt_handle(
       }
       const uint16_t current = entry->dwhci.current_frame_num & 0x3FFF;
       const uint16_t passed_micro_frames = ( current - start ) & 0x3FFF;
-      const uint16_t micro_frames_to_wait = entry->dwhci.retry_in_micro_frames <= passed_micro_frames ?
+      const uint16_t micro_frames_to_wait = entry->dwhci.retry_in_micro_frames >= passed_micro_frames ?
         ( uint16_t )entry->dwhci.retry_in_micro_frames - passed_micro_frames : 0;
       // cache start and current frame
       const uint16_t delta_uframe = ( entry->dwhci.current_frame_num - entry->dwhci.start_frame_num ) & 0x3FFF;
@@ -729,7 +739,7 @@ void rpc_interrupt_handle(
       bool restart = false;
       // handle more than 4 uframes as restart for polling
       if ( DWHCI_QUEUE_POLL_STATUS_DATA == entry->status ) {
-        restart = entry->status == DWHCI_QUEUE_POLL_STATUS_DATA && 4 < delta_uframe;
+        restart = 4 < delta_uframe;
       // handle one frame difference as restart for the rest
       } else {
         uint16_t start_frame = entry->dwhci.start_frame_num & 0x3FFF;
@@ -747,17 +757,11 @@ void rpc_interrupt_handle(
         ! restart
         && (
           entry->dwhci.previous_current_frame_num
-          || 2 >= passed_micro_frames
           || 1 >= micro_frames_to_wait
         )
       ) {
         // evaluate target frame
-        uint16_t target_frame;
-        if ( entry->dwhci.previous_current_frame_num || 2 == passed_micro_frames || 1 >= micro_frames_to_wait ) {
-          target_frame = start + 1;
-        } else {
-          target_frame = start + 2;
-        }
+        uint16_t target_frame = current + 1;
         if ( DWHCI_SPLIT_PHASE_CSPLIT == entry->split_phase ) {
           // read out split ctrl, set complete split and write it back
           uint32_t split_control = mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_SPLIT_CTRL( channel ) );
@@ -770,13 +774,13 @@ void rpc_interrupt_handle(
         uint32_t characteristic = mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( channel ) );
         // mask out disable and odd frame and enable it
         characteristic &= ~( HCD_DWHCI_CHAN_CHARACTER_DISABLE( 1 ) | HCD_DWHCI_CHAN_CHARACTER_ODD_FRAME( 1 ) );
-        characteristic |= HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 );
-        // set odd frame for polling
-        if ( DWHCI_QUEUE_POLL_STATUS_DATA == entry->status ) {
-          characteristic |= HCD_DWHCI_CHAN_CHARACTER_ODD_FRAME( target_frame & 1 );
-        }
+        characteristic |= HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 ) | HCD_DWHCI_CHAN_CHARACTER_ODD_FRAME( target_frame & 1 );
         // write back characteristic
         mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( channel ), characteristic );
+        // save first csplit
+        if ( ! entry->dwhci.first_csplit ) {
+          entry->dwhci.first_csplit = target_frame;
+        }
         // skip rest
         continue;
       }
@@ -786,20 +790,6 @@ void rpc_interrupt_handle(
         dwhci_schedule_at_start_of_frame(
           ( start + micro_frames_to_wait - 1 ) & 0x3FFF,
           ( start + micro_frames_to_wait ) & 0x3FFF,
-          mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( channel ) ),
-          mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_SPLIT_CTRL( channel ) )
-            | HCD_DWHCI_CHAN_SPLIT_CONTROL_COMPLETE_SPLIT( 1 ),
-          entry
-        );
-        // skip rest
-        continue;
-      }
-      // handle no passed micro frames
-      if ( ! restart && ! passed_micro_frames ) {
-        // schedule at start of frame
-        dwhci_schedule_at_start_of_frame(
-          ( start + 1 ) & 0x3FFF,
-          ( start + 2 ) & 0x3FFF,
           mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( channel ) ),
           mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_SPLIT_CTRL( channel ) )
             | HCD_DWHCI_CHAN_SPLIT_CONTROL_COMPLETE_SPLIT( 1 ),
@@ -834,14 +824,14 @@ void rpc_interrupt_handle(
       entry->dwhci.previous_current_frame_num = 0;
       // when to enable
       uint16_t arm_uframe = ( next_ssplit - 1 ) & 0x3FFF;
+      // write split ctrl
+      mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_SPLIT_CTRL( channel ), entry->dwhci.split_control );
+      // write transfer size
+      mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_XFER_SIZE( channel ), entry->dwhci.transfer_data );
+      // set channel dma address
+      mmio_write( PERIPHERAL_DWHCI_HOST_HOST_CHAN_DMA_ADDR( entry->channel ), entry->dwhci.dma_address );
       // handle now
       if ( arm_uframe == now ) {
-        // write split ctrl
-        mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_SPLIT_CTRL( channel ), entry->dwhci.split_control );
-        // write transfer size
-        mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_XFER_SIZE( channel ), entry->dwhci.transfer_data );
-        // set channel dma address
-        mmio_write( PERIPHERAL_DWHCI_HOST_HOST_CHAN_DMA_ADDR( entry->channel ), entry->dwhci.dma_address );
         // read character and enable it again
         uint32_t characteristic = entry->dwhci.characteristic;
         // mask out disable and odd frame
@@ -856,9 +846,8 @@ void rpc_interrupt_handle(
         dwhci_schedule_at_start_of_frame(
           arm_uframe,
           next_ssplit,
-          mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( channel ) ),
-          mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_SPLIT_CTRL( channel ) )
-            | HCD_DWHCI_CHAN_SPLIT_CONTROL_COMPLETE_SPLIT( 1 ),
+          entry->dwhci.characteristic,
+          entry->dwhci.split_control,
           entry
         );
       }

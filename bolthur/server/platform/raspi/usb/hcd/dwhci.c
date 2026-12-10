@@ -596,7 +596,7 @@ response_t dwhci_channel_send_async_start_channel( channel_queue_entry_t* entry 
   #endif
   // reset a bunch of variables
   entry->dwhci.previous_current_frame_num = entry->dwhci.current_frame_num =
-    entry->dwhci.start_frame_num = entry->dwhci.csplit_count = 0;
+    entry->dwhci.start_frame_num = entry->dwhci.csplit_count = entry->dwhci.first_csplit = 0;
   // enable channel interrupt
   mmio_write( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK, mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK ) | 1U << entry->channel );
   // default interrupt mask => complete, halt and error
@@ -1290,7 +1290,8 @@ response_t dwhci_channel_send_async(
   #endif
   // push data with channel to queue
   channel_queue_entry_t* entry = nullptr;
-  response_t result = dwhci_queue_add_entry( data, data_size, DWHCI_QUEUE_SETUP, &entry );
+  response_t result = dwhci_queue_add_entry( data, data_size,
+    DWHCI_QUEUE_SETUP, &entry );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
     #if defined( DWHCI_ENABLE_DEBUG )
@@ -1300,7 +1301,8 @@ response_t dwhci_channel_send_async(
     return result;
   }
   // duplicate message
-  usbd_control_message_t* dup_message = mmap( nullptr, sizeof( *dup_message ), PROT_READ | PROT_WRITE, MAP_ANONYMOUS, -1, 0 );
+  usbd_control_message_t* dup_message = mmap( nullptr, sizeof( *dup_message ),
+    PROT_READ | PROT_WRITE, MAP_ANONYMOUS, -1, 0 );
   if ( MAP_FAILED == dup_message ) {
     // clear entry again
     dwhci_queue_remove_entry( entry, true );
@@ -1646,7 +1648,8 @@ response_t dwhci_channel_poll_async(
       constexpr size_t response_size = sizeof( vfs_ioctl_perform_response_t )
         + sizeof( usbd_interrupt_return_t );
       // allocate space for return
-      vfs_ioctl_perform_response_t* response = mmap( nullptr, response_size, PROT_READ | PROT_WRITE, MAP_ANONYMOUS, -1, 0 );
+      vfs_ioctl_perform_response_t* response = mmap( nullptr, response_size,
+        PROT_READ | PROT_WRITE, MAP_ANONYMOUS, -1, 0 );
       if ( MAP_FAILED == response ) {
         // debug output
         #if defined( DWHCI_ENABLE_DEBUG )
@@ -1683,7 +1686,8 @@ response_t dwhci_channel_poll_async(
       if ( errno ) {
         // debug output
         #if defined( DWHCI_ENABLE_DEBUG )
-          EARLY_STARTUP_PRINT( "Unable to send interrupt response: %s\r\n", strerror( errno ) )
+          EARLY_STARTUP_PRINT( "Unable to send interrupt response: %s\r\n",
+            strerror( errno ) )
         #endif
         // unmap
         munmap( response, response_size );
@@ -1700,7 +1704,8 @@ response_t dwhci_channel_poll_async(
   }
   // push data with channel to queue
   channel_queue_entry_t* entry = nullptr;
-  response_t result = dwhci_queue_add_entry( data, data_size, DWHCI_QUEUE_SETUP, &entry );
+  response_t result = dwhci_queue_add_entry( data, data_size,
+    DWHCI_QUEUE_SETUP, &entry );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
     #if defined( DWHCI_ENABLE_DEBUG )
@@ -1710,7 +1715,8 @@ response_t dwhci_channel_poll_async(
     return result;
   }
   // duplicate message
-  usbd_interrupt_message_t* dup_message = mmap( nullptr, sizeof( *dup_message ), PROT_READ | PROT_WRITE, MAP_ANONYMOUS, -1, 0 );
+  usbd_interrupt_message_t* dup_message = mmap( nullptr, sizeof( *dup_message ),
+    PROT_READ | PROT_WRITE, MAP_ANONYMOUS, -1, 0 );
   if ( MAP_FAILED == dup_message ) {
     // clear entry again
     dwhci_queue_remove_entry( entry, true );
@@ -1728,7 +1734,8 @@ response_t dwhci_channel_poll_async(
   entry->poll_state = DWHCI_CHANNEL_STATE_DATA0;
   entry->dwhci.retry_in_micro_frames = DWHCI_MICRO_FRAME_DELAY_RETRY_INVALID;
   // initialize split phase
-  entry->split_phase = LIBUSB_SPEED_HIGH != data->pipe_address.speed ? DWHCI_SPLIT_PHASE_SSPLIT : DWHCI_SPLIT_PHASE_NONE;
+  entry->split_phase = LIBUSB_SPEED_HIGH != data->pipe_address.speed
+    ? DWHCI_SPLIT_PHASE_SSPLIT : DWHCI_SPLIT_PHASE_NONE;
   // try to allocate a channel
   uint8_t channel = 0;
   result = dwhci_allocate_channel( &channel );
