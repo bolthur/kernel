@@ -18,6 +18,9 @@
  */
 
 #include "../../arch.h"
+#include "barrier.h"
+#include "../../interrupt.h"
+#include "../../lib/stdint.h"
 
 /**
  * @fn void arch_init(void)
@@ -34,11 +37,9 @@ void arch_init( void ) {
  */
 __no_stack_protector
 void arch_halt( void ) {
-  __asm__ __volatile__(
-    "cpsie iaf\n"
-    "dsb\n"
-    "wfi\n"
-    "isb\n"
-    "cpsid iaf\n"
-    ::: "cc", "memory" );
+  barrier_data_sync();
+  __asm__ __volatile__( "wfi" ::: "memory" );
+  uint32_t mask = interrupt_enable();
+  barrier_instruction_sync();
+  interrupt_restore( mask );
 }

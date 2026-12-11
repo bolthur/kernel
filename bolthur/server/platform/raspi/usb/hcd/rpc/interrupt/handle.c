@@ -200,6 +200,8 @@ void rpc_interrupt_handle(
       EARLY_STARTUP_PRINT( "interrupt is 0\r\n" )
     }
   #endif
+  // clear interrupt
+  mmio_write( PERIPHERAL_DWHCI_CORE_INT_STAT, interrupt );
   // handle start of frame
   if ( interrupt & HCD_DWHCI_CORE_INT_MASK_SOF_INTR ) {
     #if defined(  DWHCI_ENABLE_DEBUG )
@@ -207,8 +209,9 @@ void rpc_interrupt_handle(
     #endif
     // process scheduled stuff
     process_start_of_frame_schedule();
-    // deactivate sof interrupt
+    // check for pending start of frame tasks
     if ( ! has_pending_start_of_frame_tasks() ) {
+      // deactivate sof interrupt
       dwhci_disable_start_of_frame_interrupt();
     }
   }
@@ -649,12 +652,20 @@ void rpc_interrupt_handle(
             break;
           case DWHCI_QUEUE_CHANNEL_STATUS_DATA_CANCEL_RETRY:
             entry->status = DWHCI_QUEUE_CHANNEL_STATUS_DATA;
+            // reset split phase
+            if ( entry->split_phase != DWHCI_SPLIT_PHASE_NONE ) {
+              entry->split_phase = DWHCI_SPLIT_PHASE_SSPLIT;
+            }
             break;
           case DWHCI_QUEUE_CHANNEL_STATUS_ACK:
             entry->status = DWHCI_QUEUE_CHANNEL_STATUS_DONE;
             break;
           case DWHCI_QUEUE_CHANNEL_STATUS_ACK_CANCEL_RETRY:
             entry->status = DWHCI_QUEUE_CHANNEL_STATUS_ACK;
+            // reset split phase
+            if ( entry->split_phase != DWHCI_SPLIT_PHASE_NONE ) {
+              entry->split_phase = DWHCI_SPLIT_PHASE_SSPLIT;
+            }
             break;
           case DWHCI_QUEUE_POLL_STATUS_DATA:
             entry->status = DWHCI_QUEUE_POLL_STATUS_ACK;

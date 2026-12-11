@@ -40,6 +40,7 @@
 #include "../../../../../library/platform/raspi/iomem/libmailbox.h"
 #include "../../../../../library/platform/raspi/iomem/mailbox.h"
 #include "../../../../../library/usb/usb.h"
+#include "../../../../../library/util/max.h"
 
 /**
  * @brief file descriptor for iomem operations
@@ -113,11 +114,13 @@ response_t dwhci_prepare_channel(
   const uint32_t characteristic = HCD_DWHCI_CHAN_CHARACTER_DEVICE_ADDRESS( usb_pipe->device )
     | HCD_DWHCI_CHAN_CHARACTER_END_POINT_NUMBER( usb_pipe->end_point )
     | HCD_DWHCI_CHAN_CHARACTER_END_POINT_DIRECTION( usb_pipe->direction )
-    | HCD_DWHCI_CHAN_CHARACTER_LOW_SPEED( ( usb_pipe->speed == LIBUSB_SPEED_LOW ? 1 : 0 ) )
+    | HCD_DWHCI_CHAN_CHARACTER_LOW_SPEED( ( LIBUSB_SPEED_LOW == usb_pipe->speed ? 1 : 0 ) )
     | HCD_DWHCI_CHAN_CHARACTER_TYPE( usb_pipe->type )
     | HCD_DWHCI_CHAN_CHARACTER_MAXIMUM_PACKET_SIZE( usb_number_from_packet_size( usb_pipe->max_size ) )
     | HCD_DWHCI_CHAN_CHARACTER_ENABLE( 0 )
-    | HCD_DWHCI_CHAN_CHARACTER_DISABLE( 0 );
+    | HCD_DWHCI_CHAN_CHARACTER_DISABLE( 0 )
+    /// FIXME: (1 + (wMaxPacketSize >> 11)) for high speed interrupt and isochronous
+    | HCD_DWHCI_CHAN_CHARACTER_PACKETS_PER_FRAME( 1 );
   // prepare split control
   uint32_t split_control = 0;
   if ( DWHCI_SPLIT_PHASE_NONE != entry->split_phase ) {
@@ -641,6 +644,7 @@ response_t dwhci_channel_send_async_start_channel( channel_queue_entry_t* entry 
   }
   // save start frame number
   entry->dwhci.start_frame_num = mmio_read( PERIPHERAL_DWHCI_HOST_FRM_NUM );
+  /// FIXME: SCHEDULE FOR NEXT FRAME
   // enable channel
   mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( entry->channel ), (
     ( mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( entry->channel ) ) & ~HCD_DWHCI_CHAN_CHARACTER_DISABLE( 1 ) ) |
@@ -697,7 +701,19 @@ response_t dwhci_channel_send_async_stop_channel( channel_queue_entry_t* entry, 
     #if defined( DWHCI_ENABLE_DEBUG )
       EARLY_STARTUP_PRINT( "characteristic = %#"PRIx32"\r\n", characteristic )
     #endif
-    if ( characteristic & HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 ) ) {
+    // reset channel in case ...
+    if (
+      // ... it's still running
+      characteristic & HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 )
+      // ... a split transaction is about to be cancelled
+      || (
+        (
+          DWHCI_QUEUE_POLL_STATUS_CANCEL == entry->status
+          || DWHCI_QUEUE_CHANNEL_STATUS_DATA_CANCEL_RETRY == entry->status
+          || DWHCI_QUEUE_CHANNEL_STATUS_ACK_CANCEL_RETRY == entry->status
+        ) && DWHCI_SPLIT_PHASE_CSPLIT == entry->split_phase
+      )
+    ) {
       #if defined( DWHCI_ENABLE_DEBUG )
         EARLY_STARTUP_PRINT( "CANCELLING CHANNEL\r\n" )
       #endif
@@ -708,9 +724,10 @@ response_t dwhci_channel_send_async_stop_channel( channel_queue_entry_t* entry, 
         | HCD_CHANNEL_INTERRUPT_ERROR_MASK
       ) );
       // enable channel interrupt
-      mmio_write( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK, mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK ) | 1U << entry->channel );
-      characteristic |= HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 );
-      characteristic |= HCD_DWHCI_CHAN_CHARACTER_DISABLE( 1 );
+      mmio_write( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK,
+        mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK ) | 1U << entry->channel );
+      characteristic |= HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 )
+        |  HCD_DWHCI_CHAN_CHARACTER_DISABLE( 1 );
       mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( entry->channel ), characteristic );
     } else {
       #if defined( DWHCI_ENABLE_DEBUG )
@@ -1386,6 +1403,21 @@ response_t dwhci_channel_poll_async_data( channel_queue_entry_t* entry ) {
   #if defined( DWHCI_ENABLE_DEBUG )
     EARLY_STARTUP_PRINT( "Starting data request\r\n" )
   #endif
+  // kickstart timeout if set
+  if ( entry->interval && DWHCI_SPLIT_PHASE_NONE != entry->split_phase ) {
+    // acquire timeout
+    entry->timer = timer_acquire( uint32_max( entry->interval * 3, 50 ) );
+    // handle error
+    if ( errno ) {
+      // debug output
+      #if defined( DWHCI_ENABLE_DEBUG )
+       EARLY_STARTUP_PRINT( "Unable to acquire timeout\r\n" )
+      #endif
+      // return error
+      return HCD_RESPONSE_ERROR_IO;
+    }
+  }
+  // get entry data
   const usb_interrupt_poll_t* entry_data = entry->data;
   // handle out
   if ( LIBUSB_DIRECTION_OUT == entry_data->pipe_address.direction ) {

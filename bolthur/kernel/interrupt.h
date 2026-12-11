@@ -37,12 +37,6 @@ typedef enum {
   INTERRUPT_SOFTWARE
 } interrupt_type_t;
 
-typedef enum {
-  INTERRUPT_TOGGLE_AUTO,
-  INTERRUPT_TOGGLE_ON,
-  INTERRUPT_TOGGLE_OFF
-} interrupt_toggle_state_t;
-
 typedef struct interrupt_manager {
   avl_tree_t* normal_interrupt;
   avl_tree_t* fast_interrupt;
@@ -70,7 +64,7 @@ typedef struct interrupt_block {
 
 uint32_t interrupt_disable( void );
 void interrupt_restore( uint32_t );
-void interrupt_enable( void );
+uint32_t interrupt_enable( void );
 bool interrupt_enabled( void );
 bool interrupt_validate_number( size_t );
 bool interrupt_validate_number_rpc( size_t );

@@ -26,6 +26,7 @@
 
 EXPORT( interrupt_enable )
 interrupt_enable:
+  mrs r0, cpsr
   cpsie iaf
   bx lr
 
