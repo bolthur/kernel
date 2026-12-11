@@ -66,10 +66,11 @@ static void timer_routing( void ) {
  * @brief Helper to set timer interval
  * @param interval
  */
-static void timer_set_interval( uint32_t interval ) {
+__no_stack_protector __attribute__((always_inline))
+static inline void timer_set_interval( uint32_t interval ) {
   #if defined( BCM2709 ) || defined( BCM2710 )
     // write new interval
-    __asm__ __volatile__( "mcr p15, 0, %0, c14, c3, 0" : : "r" ( interval ) );
+    __asm__ __volatile__( "mcr p15, 0, %0, c14, c3, 0" : : "r" ( interval ) : "memory" );
     // barriers
     barrier_data_sync();
     barrier_instruction_sync();
@@ -82,9 +83,10 @@ static void timer_set_interval( uint32_t interval ) {
  * @fn void timer_start(void)
  * @brief Helper to start the timer
  */
-static void timer_control( uint32_t control ) {
+__no_stack_protector __attribute__((always_inline))
+static inline void timer_control( uint32_t control ) {
   #if defined( BCM2709 ) || defined( BCM2710 )
-    __asm__ __volatile__( "mcr p15, 0, %0, c14, c3, 1" : : "r" ( control ) );
+    __asm__ __volatile__( "mcr p15, 0, %0, c14, c3, 1" : : "r" ( control ) : "memory" );
     barrier_instruction_sync();
   #else
     #error "timer not implemented"
@@ -115,15 +117,16 @@ static void timer_clear( [[maybe_unused]] void* context ) {
   #if defined( PRINT_TIMER )
     DEBUG_OUTPUT( "timer_clear()\r\n" )
   #endif
-  // set new interval
-  timer_set_interval( timer_get_interval() );
-  timer_control( 1 );
   // handle vruntime update
   timer_handle_vruntime();
   // handle timers
   timer_handle_callback();
+  // set new interval
+  timer_set_interval( timer_get_interval() );
   // update previous timer
   previous_timer_tick = timer_get_current_tick_value();
+  // re-enable the timer
+  timer_control( 1 );
 }
 
 /**
@@ -163,7 +166,7 @@ void timer_platform_init( void ) {
 uint32_t timer_get_frequency( void ) {
   #if defined( BCM2709 ) || defined( BCM2710 )
     uint32_t frequency;
-    __asm__ __volatile__( "mrc p15, 0, %0, c14, c0, 0" : "=r" ( frequency ) );
+    __asm__ __volatile__( "mrc p15, 0, %0, c14, c0, 0" : "=r" ( frequency ) :: "memory" );
     return frequency;
   #else
     #error "Frequency not defined"

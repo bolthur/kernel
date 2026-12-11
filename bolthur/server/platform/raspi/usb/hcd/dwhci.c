@@ -601,7 +601,8 @@ response_t dwhci_channel_send_async_start_channel( channel_queue_entry_t* entry 
   entry->dwhci.previous_current_frame_num = entry->dwhci.current_frame_num =
     entry->dwhci.start_frame_num = entry->dwhci.csplit_count = entry->dwhci.first_csplit = 0;
   // enable channel interrupt
-  mmio_write( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK, mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK ) | 1U << entry->channel );
+  mmio_write( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK,
+    mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK ) | 1U << entry->channel );
   // default interrupt mask => complete, halt and error
   uint32_t interrupt_mask = HCD_CHANNEL_INTERRUPT_TRANSFER_COMPLETE
     | HCD_CHANNEL_INTERRUPT_HALT
@@ -613,7 +614,8 @@ response_t dwhci_channel_send_async_start_channel( channel_queue_entry_t* entry 
       | HCD_CHANNEL_INTERRUPT_NEGATIVE_ACKNOWLEDGEMENT
       | HCD_CHANNEL_INTERRUPT_NOT_YET;
     // write int mask
-    mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_INT_MASK( entry->channel ), interrupt_mask );
+    mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_INT_MASK( entry->channel ),
+      interrupt_mask );
     // get frame num and uframe
     const uint32_t frame_num = mmio_read( PERIPHERAL_DWHCI_HOST_FRM_NUM );
     const uint16_t uframe = frame_num & 0x7;

@@ -698,7 +698,11 @@ void rpc_interrupt_handle(
         continue;
       }
       // continue with new step
-      dwhci_channel_async_continue( entry );
+      if ( HCD_RESPONSE_OK != dwhci_channel_async_continue( entry ) ) {
+        #if defined( DWHCI_ENABLE_DEBUG )
+          EARLY_STARTUP_PRINT( "Failed to continue\r\n" )
+        #endif
+      }
       // print cipt
       #if defined( DWHCI_ENABLE_DEBUG )
         EARLY_STARTUP_PRINT( "cipt = %#"PRIx32"\r\n", cipt )
@@ -836,19 +840,24 @@ void rpc_interrupt_handle(
       // when to enable
       uint16_t arm_uframe = ( next_ssplit - 1 ) & 0x3FFF;
       // write split ctrl
-      mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_SPLIT_CTRL( channel ), entry->dwhci.split_control );
+      mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_SPLIT_CTRL( channel ),
+        entry->dwhci.split_control );
       // write transfer size
-      mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_XFER_SIZE( channel ), entry->dwhci.transfer_data );
+      mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_XFER_SIZE( channel ),
+        entry->dwhci.transfer_data );
       // set channel dma address
-      mmio_write( PERIPHERAL_DWHCI_HOST_HOST_CHAN_DMA_ADDR( entry->channel ), entry->dwhci.dma_address );
+      mmio_write( PERIPHERAL_DWHCI_HOST_HOST_CHAN_DMA_ADDR( entry->channel ),
+        entry->dwhci.dma_address );
       // handle now
       if ( arm_uframe == now ) {
         // read character and enable it again
         uint32_t characteristic = entry->dwhci.characteristic;
         // mask out disable and odd frame
-        characteristic &= ~( HCD_DWHCI_CHAN_CHARACTER_DISABLE( 1 ) | HCD_DWHCI_CHAN_CHARACTER_ODD_FRAME( 1 ) );
+        characteristic &= ~( HCD_DWHCI_CHAN_CHARACTER_DISABLE( 1 )
+          | HCD_DWHCI_CHAN_CHARACTER_ODD_FRAME( 1 ) );
         // enable it with schedule to next frame
-        characteristic |= HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 ) | HCD_DWHCI_CHAN_CHARACTER_ODD_FRAME( next_ssplit & 1 );
+        characteristic |= HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 )
+          | HCD_DWHCI_CHAN_CHARACTER_ODD_FRAME( next_ssplit & 1 );
         // write back characteristic
         mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( channel ), characteristic );
         // write back
@@ -868,7 +877,11 @@ void rpc_interrupt_handle(
     // reset flag
     entry->continue_after_interrupt = false;
     // continue with next state
-    dwhci_channel_async_continue( entry );
+    if ( HCD_RESPONSE_OK != dwhci_channel_async_continue( entry ) ) {
+      #if defined( DWHCI_ENABLE_DEBUG )
+        EARLY_STARTUP_PRINT( "Failed to continue\r\n" )
+      #endif
+    }
   }
   // acquire interrupt again
   #if defined( DWHCI_ENABLE_DEBUG )
