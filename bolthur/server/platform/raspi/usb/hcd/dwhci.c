@@ -608,7 +608,7 @@ response_t dwhci_channel_send_async_start_channel( channel_queue_entry_t* entry 
     | HCD_CHANNEL_INTERRUPT_HALT
     | HCD_CHANNEL_INTERRUPT_ERROR_MASK;
   // handle split transactions
-  if ( entry->split_phase != DWHCI_SPLIT_PHASE_NONE ) {
+  if ( DWHCI_SPLIT_PHASE_NONE != entry->split_phase ) {
     // for split transactions add additionally ack, nack and nyet
     interrupt_mask |= HCD_CHANNEL_INTERRUPT_ACKNOWLEDGEMENT
       | HCD_CHANNEL_INTERRUPT_NEGATIVE_ACKNOWLEDGEMENT
@@ -645,13 +645,17 @@ response_t dwhci_channel_send_async_start_channel( channel_queue_entry_t* entry 
     mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_INT_MASK( entry->channel ), interrupt_mask );
   }
   // save start frame number
-  entry->dwhci.start_frame_num = mmio_read( PERIPHERAL_DWHCI_HOST_FRM_NUM );
-  /// FIXME: SCHEDULE FOR NEXT FRAME
+  entry->dwhci.start_frame_num = mmio_read( PERIPHERAL_DWHCI_HOST_FRM_NUM ) + 1;
+  // calculate target frame
+  const uint16_t actual_target = ( entry->dwhci.start_frame_num & 0x3FFF );
+  // prepare characteristic
+  uint32_t characteristic = ( mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( entry->channel ) ) & ~HCD_DWHCI_CHAN_CHARACTER_DISABLE( 1 ) )
+    | HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 );
+  if ( PORT_SPEED_HIGH == configuration.host_port_speed && DWHCI_SPLIT_PHASE_NONE != entry->split_phase ) {
+    characteristic |= HCD_DWHCI_CHAN_CHARACTER_ODD_FRAME( actual_target & 1 );
+  }
   // enable channel
-  mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( entry->channel ), (
-    ( mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( entry->channel ) ) & ~HCD_DWHCI_CHAN_CHARACTER_DISABLE( 1 ) ) |
-      HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 )
-  ) );
+  mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( entry->channel ), characteristic );
   // debug output
   #if defined( DWHCI_ENABLE_DEBUG )
     EARLY_STARTUP_PRINT( "Done\r\n" )
@@ -708,13 +712,13 @@ response_t dwhci_channel_send_async_stop_channel( channel_queue_entry_t* entry, 
       // ... it's still running
       characteristic & HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 )
       // ... a split transaction is about to be cancelled
-      || (
+      /*|| (
         (
           DWHCI_QUEUE_POLL_STATUS_CANCEL == entry->status
           || DWHCI_QUEUE_CHANNEL_STATUS_DATA_CANCEL_RETRY == entry->status
           || DWHCI_QUEUE_CHANNEL_STATUS_ACK_CANCEL_RETRY == entry->status
         ) && DWHCI_SPLIT_PHASE_CSPLIT == entry->split_phase
-      )
+      )*/
     ) {
       #if defined( DWHCI_ENABLE_DEBUG )
         EARLY_STARTUP_PRINT( "CANCELLING CHANNEL\r\n" )

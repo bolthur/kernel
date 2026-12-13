@@ -311,7 +311,7 @@ void timer_handle_callback( void ) {
       if ( ! rpc ) {
         // debug output
         #if defined( PRINT_TIMER )
-          DEBUG_OUTPUT( "Unable to raise rpc\r\n" )
+          DEBUG_OUTPUT( "Unable to raise rpc for %d\r\n", entry->thread->process->id )
         #endif
         current = current->next;
         continue;

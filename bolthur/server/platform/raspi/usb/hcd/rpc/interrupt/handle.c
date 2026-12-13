@@ -25,6 +25,7 @@
 #include "../../dwhci.h"
 #include "../../../../libhcd.h"
 #include "../../../../../../../library/usb/usb.h"
+#include "../../../../../../../library/util/max.h"
 
 /**
  * @fn void toggle_split_phase(const uint32_t, channel_queue_entry_t*);
@@ -146,6 +147,9 @@ static void process_start_of_frame_schedule( void ) {
       } else if ( slot->entry->setup_timeout ) {
         _syscall_timer_release( slot->entry->timer );
         slot->entry->timer = timer_acquire( slot->entry->setup_timeout );
+      } else if ( slot->entry->interval && slot->entry->timer ) {
+        _syscall_timer_release( slot->entry->timer );
+        slot->entry->timer = timer_acquire( uint32_max( slot->entry->interval * 3, 50 ) );
       }
     // handle case of ssplit->csplit or csplit retry
     } else {

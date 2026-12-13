@@ -69,6 +69,11 @@ void syscall_interrupt_acquire( void* context ) {
     false,
     true
   ) ) {
+    // debug output
+    #if defined( PRINT_SYSCALL )
+      DEBUG_OUTPUT( "Unable to acquire interrupt\r\n" )
+    #endif
+    // return error
     syscall_populate_error( context, ( size_t )-EAGAIN );
     return;
   }

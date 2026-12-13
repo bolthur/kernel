@@ -18,13 +18,11 @@
  */
 
 #include "../entry.h"
+#include "../lib/string.h"
 #include "../lib/assert.h"
 #include "../mm/phys.h"
 #include "../mm/virt.h"
 #include "pool.h"
-
-#include "../lib/inttypes.h"
-#include "../debug/debug.h"
 
 /**
  * @brief pool start
@@ -86,11 +84,12 @@ rpc_backup_t* rpc_pool_pop( void ) {
   rpc_backup_t* backup = head;
   // take last element in list
   if ( head == tail ) {
-    head = tail = nullptr;
+    head = tail = backup->next = nullptr;
     return backup;
   }
   // push head to next
   head = head->next;
+  backup->next = nullptr;
   // return backup
   return backup;
 }
@@ -114,12 +113,15 @@ void rpc_pool_push( rpc_backup_t* backup ) {
  * @brief Init rpc pool
  */
 void rpc_pool_init( void ) {
-  _Static_assert( 128 == sizeof( rpc_backup_t ), "rpc_backup_t must be exactly 64 bytes" );
+  _Static_assert( 128 == sizeof( rpc_backup_t ), "rpc_backup_t must be exactly 128 bytes" );
   for (
     uintptr_t addr = rpc_pool_start;
     addr < rpc_pool_start + rpc_pool_size;
     addr += sizeof( rpc_backup_t )
   ) {
+    // clear out backup structure
+    memset( ( void* )addr, 0, sizeof( rpc_backup_t ) );
+    // push it
     rpc_pool_push( ( rpc_backup_t* ) addr );
   }
 }
@@ -149,6 +151,9 @@ void rpc_pool_expand( void ) {
     addr < rpc_pool_start + new_size;
     addr += sizeof( rpc_backup_t )
   ) {
+    // clear out backup structure
+    memset( ( void* )addr, 0, sizeof( rpc_backup_t ) );
+    // push it
     rpc_pool_push( ( rpc_backup_t* ) addr );
   }
   // finally set new size

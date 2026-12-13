@@ -17,6 +17,7 @@
  * along with bolthur/kernel.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "../../../../lib/string.h"
 #include "../../../../cpu/pool.h"
 #include "../../../../entry.h"
 #include "../../../../mm/phys.h"
@@ -53,11 +54,12 @@ void* cpu_pool_pop( void ) {
   cpu_pool_t* cpu = cpu_pool_head;
   // take last element in list
   if ( cpu_pool_head == cpu_pool_tail ) {
-    cpu_pool_head = cpu_pool_tail = nullptr;
+    cpu_pool_head = cpu_pool_tail = cpu->next = nullptr;
     return cpu;
   }
   // push head to next
   cpu_pool_head = cpu_pool_head->next;
+  cpu->next = nullptr;
   // return backup
   return &cpu->context;
 }
@@ -72,6 +74,7 @@ void cpu_pool_init( void ) {
   // iterate through pool count
   for ( size_t i = 0; i < pool_count; i++ ) {
     const uintptr_t addr = ( uintptr_t )( ( ( uint8_t* )cpu_pool_start ) + i * CONTEXT_STRIDE );
+    memset( ( void* )addr, 0, sizeof( cpu_pool_t ) );
     cpu_pool_push( ( cpu_pool_t* )addr );
   }
 }
@@ -101,6 +104,7 @@ void cpu_pool_expand( void ) {
   // iterate through pool count
   for ( size_t i = 0; i < pool_count; i++ ) {
     const uintptr_t addr = ( uintptr_t )( ( ( uint8_t* )cpu_pool_start ) + ( max_existing_index + i ) * CONTEXT_STRIDE );
+    memset( ( void* )addr, 0, sizeof( cpu_pool_t ) );
     cpu_pool_push( ( cpu_pool_t* )addr );
   }
   // finally set new size
