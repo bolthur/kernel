@@ -342,14 +342,13 @@ bool interrupt_register_handler(
 }
 
 /**
- * @fn void interrupt_handle(size_t, interrupt_type_t, void*, bool)
+ * @fn void interrupt_handle(size_t, interrupt_type_t, void*)
  * @brief Handle interrupt
  * @param num interrupt number
  * @param type interrupt type
  * @param context interrupt context
- * @param disable disable pending interrupt
  */
-void interrupt_handle( const size_t num, const interrupt_type_t type, void* context, const bool disable ) {
+void interrupt_handle( const size_t num, const interrupt_type_t type, void* context ) {
   // handle no interrupt manager as not bound
   if ( ! interrupt_manager ) {
     return;
@@ -405,7 +404,7 @@ void interrupt_handle( const size_t num, const interrupt_type_t type, void* cont
   if ( block->external ) {
     // handle vruntime update necessary since rpc raised might be the one to
     // switch to
-    timer_handle_vruntime();
+    timer_handle_vruntime( context );
     // take first thread
     const uint64_t front_value = list_peek_front_data( block->external->thread_list );
     if ( LIST_INVALID_DATA != front_value ) {
@@ -441,6 +440,10 @@ void interrupt_handle( const size_t num, const interrupt_type_t type, void* cont
         if ( EVENT_ORIGIN_USER == origin && rpc->thread != task_thread_current_thread ) {
           event_enqueue( EVENT_PROCESS );
         }
+      } else {
+        #if defined( PRINT_INTERRUPT )
+          DEBUG_OUTPUT( "Unable to raise rpc for %d\r\n", thread->process->id )
+        #endif
       }
     }
   }
@@ -453,10 +456,6 @@ void interrupt_handle( const size_t num, const interrupt_type_t type, void* cont
   #if defined( PRINT_INTERRUPT )
     DEBUG_OUTPUT( "Handling of callbacks finished!\r\n" )
   #endif
-  if ( disable ) {
-    // disable interrupt to prevent it firing all along
-    interrupt_disable_after_handling( ( int8_t )num );
-  }
 }
 
 /**

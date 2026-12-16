@@ -111,16 +111,16 @@ bool timer_missed_interrupt( void ) {
  *
  * @param context
  */
-static void timer_clear( [[maybe_unused]] void* context ) {
+static void timer_clear( void* context ) {
   timer_control( 3 );
   // debug output
   #if defined( PRINT_TIMER )
     DEBUG_OUTPUT( "timer_clear()\r\n" )
   #endif
   // handle vruntime update
-  timer_handle_vruntime();
+  timer_handle_vruntime( context );
   // handle timers
-  timer_handle_callback();
+  timer_handle_callback( context );
   // set new interval
   timer_set_interval( timer_get_interval() );
   // update previous timer

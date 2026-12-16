@@ -240,8 +240,13 @@ void syscall_rpc_raise( void* context ) {
       syscall_populate_success64( context, rpc->data_id );
     }
   }
-  // switch it
-  if ( task_thread_current_thread != rpc->thread && synchronous ) {
+  // switch it when it is synchronous, thread differs, and it is not handling
+  // an interrupt
+  if (
+    task_thread_current_thread != rpc->thread
+    && synchronous
+    && ! task_thread_current_thread->handling_interrupt
+  ) {
     // enqueue process event
     event_enqueue( EVENT_PROCESS );
   }

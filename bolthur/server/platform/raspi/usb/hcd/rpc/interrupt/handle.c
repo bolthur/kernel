@@ -18,6 +18,8 @@
  */
 
 #include <inttypes.h>
+#include <sys/errno.h>
+#include <sys/mman.h>
 #include "../../timer.h"
 #include "../../mmio.h"
 #include "../../rpc.h"
@@ -143,13 +145,25 @@ static void process_start_of_frame_schedule( void ) {
       // for data polling reset last tick count
       if ( DWHCI_QUEUE_POLL_STATUS_DATA == slot->entry->status ) {
         slot->entry->last_tick_count = _syscall_timer_tick_count();
+      }
       // reset timers
-      } else if ( slot->entry->setup_timeout ) {
+      if ( slot->entry->timer ) {
         _syscall_timer_release( slot->entry->timer );
-        slot->entry->timer = timer_acquire( slot->entry->setup_timeout );
-      } else if ( slot->entry->interval && slot->entry->timer ) {
-        _syscall_timer_release( slot->entry->timer );
-        slot->entry->timer = timer_acquire( uint32_max( slot->entry->interval * 3, 50 ) );
+        slot->entry->timer = 0;
+      }
+      // setup timer again
+      if ( slot->entry->setup_timeout || slot->entry->interval ) {
+        slot->entry->timer = timer_acquire(
+          slot->entry->setup_timeout
+            ? slot->entry->setup_timeout
+            : uint32_max( slot->entry->interval * 3, 50 )
+        );
+        const int e = errno;
+        if ( e && e != ETIME ) {
+          #if defined(  DWHCI_ENABLE_ERROR )
+            EARLY_STARTUP_PRINT( "Error while acquiring timer: %s\r\n", strerror( e ) )
+          #endif
+        }
       }
     // handle case of ssplit->csplit or csplit retry
     } else {
@@ -194,21 +208,17 @@ void rpc_interrupt_handle(
   #if defined( DWHCI_ENABLE_DEBUG )
     EARLY_STARTUP_PRINT( "Interrupt handler called\r\n" )
   #endif
-  [[maybe_unused]] uint32_t frame_num_entry = mmio_read( PERIPHERAL_DWHCI_HOST_FRM_NUM );
+  [[maybe_unused]] uint32_t frame_num_entry = mmio_read(
+    PERIPHERAL_DWHCI_HOST_FRM_NUM );
   // read interrupt register
   const uint32_t interrupt = mmio_read( PERIPHERAL_DWHCI_CORE_INT_STAT )
     & mmio_read( PERIPHERAL_DWHCI_CORE_INT_MASK );
   #if defined( DWHCI_ENABLE_DEBUG )
     EARLY_STARTUP_PRINT( "interrupt = %#"PRIx32"\r\n", interrupt )
-    if ( ! interrupt ) {
-      EARLY_STARTUP_PRINT( "interrupt is 0\r\n" )
-    }
   #endif
-  // clear interrupt
-  mmio_write( PERIPHERAL_DWHCI_CORE_INT_STAT, interrupt );
   // handle start of frame
   if ( interrupt & HCD_DWHCI_CORE_INT_MASK_SOF_INTR ) {
-    #if defined(  DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_DEBUG )
       EARLY_STARTUP_PRINT( "SOF-HANDLING\r\n" )
     #endif
     // process scheduled stuff
@@ -219,21 +229,42 @@ void rpc_interrupt_handle(
       dwhci_disable_start_of_frame_interrupt();
     }
   }
+  // clear host channel interrupt
   uint32_t channel_interrupt = 0;
-  uint32_t channel_mask = 1;
+  // 32 channels is much more than needed, since rpi only has 8 channels
+  uint32_t hcint[ 32 ] = { 0 };
   // handle interrupt itself
   if ( interrupt & HCD_DWHCI_CORE_INT_MASK_HC_INTR ) {
-    // read channel interrupts
-    channel_interrupt = mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT );
+    // get channel interrupt
+    channel_interrupt = mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT ) &
+      mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK );
+    // iterate channels, save hcint and mark as handled
+    for ( uint32_t channel = 0; channel < configuration.channel.count; channel++ ) {
+      // handle channel interrupt
+      if ( channel_interrupt & ( 1U << channel ) ) {
+        // cache status
+        hcint[ channel ] = mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_INT( channel ) );
+        // write back to clear
+        mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_INT( channel ), hcint[ channel ] );
+      }
+    }
+  }
+  #if defined( DWHCI_ENABLE_DEBUG )
+    EARLY_STARTUP_PRINT( "interrupt %"PRIx32": channel_interrupt: %"PRIx32"\r\n",
+      interrupt, channel_interrupt )
+  #endif
+  // clear interrupt
+  mmio_write( PERIPHERAL_DWHCI_CORE_INT_STAT, interrupt );
+  // handle interrupt itself
+  if ( interrupt & HCD_DWHCI_CORE_INT_MASK_HC_INTR ) {
     // debug output
     #if defined( DWHCI_ENABLE_DEBUG )
       EARLY_STARTUP_PRINT( "Handling now channel interrupts\r\n" )
     #endif
     // iterate over channels
-    channel_mask = 1;
-    for ( uint32_t channel = 0; channel < configuration.channel.count; channel++, channel_mask <<= 1 ) {
+    for ( uint32_t channel = 0; channel < configuration.channel.count; channel++ ) {
       // handle no channel interrupt
-      if ( ! ( channel_interrupt & channel_mask ) ) {
+      if ( ! ( channel_interrupt & ( 1U << channel ) ) ) {
         continue;
       }
       #if defined( DWHCI_ENABLE_DEBUG )
@@ -250,10 +281,8 @@ void rpc_interrupt_handle(
         // skip rest
         continue;
       }
-      // get channel interrupt
-      const uint32_t cipt = mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_INT( channel ) );
-      // write back to mark them as handled
-      mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_INT( channel ), cipt );
+      // get channel interrupt from previously cached array
+      const uint32_t cipt = hcint[ channel ];
 
       bool error = false;
       #if defined( DWHCI_ENABLE_DEBUG )
@@ -457,7 +486,7 @@ void rpc_interrupt_handle(
           // skip rest
           continue;
         }
-        //#if defined( DWHCI_ENABLE_DEBUG )
+        #if defined( DWHCI_ENABLE_DEBUG )
           EARLY_STARTUP_PRINT(
             "RPC ENTRY: HFNUM = %#"PRIx32" frame=%"PRIu32" uframe=%"PRIu32"\r\n",
             frame_num_entry,
@@ -487,9 +516,12 @@ void rpc_interrupt_handle(
           EARLY_STARTUP_PRINT( "entry->channel = %"PRIu32"\r\n", channel )
           EARLY_STARTUP_PRINT( "Timeout reached, cancelling current poll: %"PRIu64" >= %"PRIu64" or %d <= %"PRIu32"\r\n",
             passed_milliseconds, entry->poll_timeout, DWHCI_CSPLIT_MAX_RETRY, entry->dwhci.csplit_count )
-        //#endif
-        // continue with poll cancel
+          EARLY_STARTUP_PRINT( "tick = %"PRIu64", last_tick_count = %"PRIu64"\r\n", tick, entry->last_tick_count )
+        #endif
+        // continue with poll cancel after loop
         entry->status = DWHCI_QUEUE_POLL_STATUS_CANCEL;
+        entry->continue_after_interrupt = true;
+        continue;
       }
 
       // debug output
@@ -624,7 +656,7 @@ void rpc_interrupt_handle(
       }
       // handle error
       if ( ! switch_to_next_state && entry->error ) {
-        //#if defined( DWHCI_ENABLE_DEBUG )
+        #if defined( DWHCI_ENABLE_DEBUG )
           EARLY_STARTUP_PRINT(
             "characteristic = %#"PRIx32", transfer_status = %#"PRIx32", split_control = %#"PRIx32"\r\n",
             mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( channel ) ),
@@ -633,7 +665,7 @@ void rpc_interrupt_handle(
           EARLY_STARTUP_PRINT(
             "entry->error = %#x, entry->transfer_status = %#x, entry->status = %d, entry->previous_status = %d, entry->previous_transfer_status = %#x\r\n",
             entry->error, entry->transfer_status, entry->status, entry->previous_status, entry->previous_transfer_status )
-        //#endif
+        #endif
         if ( DWHCI_QUEUE_POLL_STATUS_DATA == entry->status ) {
           entry->status = DWHCI_QUEUE_POLL_STATUS_DONE;
         } else {
@@ -715,10 +747,9 @@ void rpc_interrupt_handle(
   }
   // Handle stuff after interrupt handling
   // iterate over channels again with continue with delay or later
-  channel_mask = 1;
-  for ( uint32_t channel = 0; channel < configuration.channel.count; channel++, channel_mask <<= 1 ) {
+  for ( uint32_t channel = 0; channel < configuration.channel.count; channel++ ) {
     // handle no channel interrupt
-    if ( ! ( channel_interrupt & channel_mask ) ) {
+    if ( ! ( channel_interrupt & ( 1U << channel ) ) ) {
       continue;
     }
     #if defined( DWHCI_ENABLE_DEBUG )
@@ -752,13 +783,11 @@ void rpc_interrupt_handle(
       const uint16_t passed_micro_frames = ( current - start ) & 0x3FFF;
       const uint16_t micro_frames_to_wait = entry->dwhci.retry_in_micro_frames >= passed_micro_frames ?
         ( uint16_t )entry->dwhci.retry_in_micro_frames - passed_micro_frames : 0;
-      // cache start and current frame
-      const uint16_t delta_uframe = ( entry->dwhci.current_frame_num - entry->dwhci.start_frame_num ) & 0x3FFF;
       // default: no restart
       bool restart = false;
       // handle more than 4 uframes as restart for polling
       if ( DWHCI_QUEUE_POLL_STATUS_DATA == entry->status ) {
-        restart = 4 < delta_uframe;
+        restart = 4 <= passed_micro_frames;
       // handle one frame difference as restart for the rest
       } else {
         uint16_t start_frame = entry->dwhci.start_frame_num & 0x3FFF;
@@ -819,6 +848,9 @@ void rpc_interrupt_handle(
       }
       // handle missed window in data polling
       if ( DWHCI_QUEUE_POLL_STATUS_DATA == entry->status ) {
+        #if defined( DWHCI_ENABLE_DEBUG )
+          EARLY_STARTUP_PRINT( "Polling timed out\r\n" )
+        #endif
         // fake a nack and status done
         entry->error |= LIBUSB_TRANSFER_ERROR_NO_ACKNOWLEDGE;
         entry->status = DWHCI_QUEUE_POLL_STATUS_DONE;
@@ -842,7 +874,7 @@ void rpc_interrupt_handle(
       entry->split_phase = DWHCI_SPLIT_PHASE_SSPLIT;
       entry->dwhci.previous_current_frame_num = 0;
       // when to enable
-      uint16_t arm_uframe = ( next_ssplit - 1 ) & 0x3FFF;
+      const uint16_t arm_uframe = ( next_ssplit - 1 ) & 0x3FFF;
       // write split ctrl
       mmio_write( PERIPHERAL_DWHCI_HOST_CHAN_SPLIT_CTRL( channel ),
         entry->dwhci.split_control );
@@ -887,9 +919,6 @@ void rpc_interrupt_handle(
       #endif
     }
   }
-  // acquire interrupt again
-  #if defined( DWHCI_ENABLE_DEBUG )
-    EARLY_STARTUP_PRINT( "Acquiring interrupt again\r\n" )
-  #endif
-  _syscall_interrupt_acquire( ARM_IRQ_USB );
+  // mark interrupts as handled
+  _syscall_interrupt_handled();
 }

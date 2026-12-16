@@ -23,6 +23,7 @@
 #include "../../../../rpc/generic.h"
 #include "../../cache.h"
 #include "../../../../cache.h"
+#include "../../../../serial.h"
 #include "../../../../syscall.h"
 #include "../../../../timer.h"
 #include "../../../../rpc/backup.h"
@@ -158,25 +159,6 @@ bool rpc_generic_restore( task_thread_t* thread ) {
   if ( next ) {
     // debug output
     #if defined( PRINT_RPC )
-      DUMP_REGISTER( next->context )
-      DEBUG_OUTPUT( "backup->thread_state = %d, next->thread_state = %d\r\n",
-        backup->thread_state, next->thread_state )
-    #endif
-    // handle no interrupt with correction of context, state and state data
-    if ( ! next->prepared ) {
-      // overwrite context, state and state_data after restore ( possibly wrong )
-      memcpy(
-        next->context,
-        thread->current_context,
-        sizeof( cpu_register_context_t )
-      );
-      // set thread state
-      next->thread_state = thread->state;
-      // copy over thread state data
-      next->thread_state_data.data_size = thread->state_data.data_size;
-    }
-    // debug output
-    #if defined( PRINT_RPC )
       DEBUG_OUTPUT( "next->thread_state = %d\r\n", next->thread_state )
       DEBUG_OUTPUT( "SPSR: %#"PRIx32"\r\n",
         (( cpu_register_context_t* )next->context)->reg.spsr)
@@ -256,9 +238,10 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
   ) {
     // debug output
     #if defined( PRINT_RPC )
-      DEBUG_OUTPUT( "%d is blocked\r\n", backup->thread->process->id )
-      DEBUG_OUTPUT( "backup->thread->state = %d, pid = %d\r\n", backup->thread->state,
-        backup->thread->process->id )
+      DEBUG_OUTPUT( "%d is blocked, called from %d\r\n",
+        backup->thread->process->id, backup->source ? backup->source->process->id : 0 )
+      DEBUG_OUTPUT( "backup->thread->state = %d, pid = %d, backup->is_interrupt = %d / backup->is_timer = %d\r\n",
+        backup->thread->state, backup->thread->process->id, backup->is_interrupt, backup->is_timer )
       DEBUG_OUTPUT( "%llu / %llu ( %d / %d - %d / %d ) / %d\r\n",
         task_thread_current_thread->vruntime, backup->thread->vruntime,
         task_thread_current_thread->process->id, backup->thread->process->id,
@@ -416,6 +399,10 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
   // pass origin data id => 64 bit
   cpu->reg.r4 = ( uint32_t )backup->origin_data_id;
   cpu->reg.r5 = ( uint32_t )( ( backup->origin_data_id >> 32 ) & 0xFFFFFFFF );
+  // disable interrupts and fast interrupts for beginning
+  if ( backup->is_interrupt ) {
+    cpu->reg.spsr |= ( CPSR_FIQ_INHIBIT | CPSR_IRQ_INHIBIT | CPSR_ASYNC_ABORT_INHIBIT );
+  }
   // set correct state ( set directly to active if it's the current thread
   // and state is rpc queued )
   if (

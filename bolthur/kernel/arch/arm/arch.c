@@ -39,7 +39,6 @@ __no_stack_protector
 void arch_halt( void ) {
   barrier_data_sync();
   __asm__ __volatile__( "wfi" ::: "memory" );
-  uint32_t mask = interrupt_enable();
+  interrupt_enable();
   barrier_instruction_sync();
-  interrupt_restore( mask );
 }

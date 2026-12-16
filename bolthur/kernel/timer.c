@@ -69,7 +69,7 @@ static bool timer_insert(
     // debug output
     #if defined( PRINT_TIMER )
       DEBUG_OUTPUT(
-        "entry->expire = %zu, entry_to_add->expire = %zu\r\n",
+        "entry->expire = %"PRIu64", entry_to_add->expire = %"PRIu64"\r\n",
         entry->expire, entry_to_add->expire
       )
     #endif
@@ -82,7 +82,7 @@ static bool timer_insert(
   }
   // debug output
   #if defined( PRINT_TIMER )
-    DEBUG_OUTPUT( "list = %p, item = %p, data = %p\r\n", list, item, data )
+    DEBUG_OUTPUT( "list = %p, item = %p, data = %p\r\n", list, item, ( void* )( ( uintptr_t )data ) )
   #endif
   // in case there is an item to insert before, insert it
   if ( item ) {
@@ -190,6 +190,9 @@ bool timer_unregister_callback( const uint64_t id ) {
   // try to find item
   list_item_t* item = list_lookup_data( timer_list, id );
   if ( ! item ) {
+    #if defined( PRINT_TIMER )
+      DEBUG_OUTPUT( "No timer found with id %"PRIu64"\r\n", id )
+    #endif
     return true;
   }
   // handle interruptable
@@ -197,15 +200,19 @@ bool timer_unregister_callback( const uint64_t id ) {
   if ( entry->interruptable ) {
     entry->thread->interruptable_sleep_timer = nullptr;
   }
+  #if defined( PRINT_TIMER )
+    DEBUG_OUTPUT( "Clearing timer with id %"PRIu64"\r\n", id )
+  #endif
   // remove item
   return list_remove_item( timer_list, item, true );
 }
 
 /**
- * @fn void timer_handle_vruntime( void )
+ * @fn void timer_handle_vruntime(const void*)
  * @brief Function to handle vruntime update
+ * @param context
  */
-void timer_handle_vruntime( void ) {
+void timer_handle_vruntime( const void* context ) {
   // get possible next thread
   auto const thread = task_queue_peek();
   // handle no thread or no current thread
@@ -218,7 +225,10 @@ void timer_handle_vruntime( void ) {
   // assert not current thread
   assert( thread != task_thread_current_thread );
   // handle vruntime smaller than current one
-  if ( thread->vruntime < task_thread_current_thread->vruntime ) {
+  if (
+    EVENT_ORIGIN_USER == event_determine_origin( context )
+    && thread->vruntime < task_thread_current_thread->vruntime
+  ) {
     // schedule process
     event_enqueue( EVENT_PROCESS );
     // skip rest
@@ -255,10 +265,11 @@ void timer_increase_vruntime( task_thread_t* thread ) {
 }
 
 /**
- * @fn void timer_handle_callback(void)
+ * @fn void timer_handle_callback(const void*)
  * @brief Handle expired timers
+ * @param context
  */
-void timer_handle_callback( void ) {
+void timer_handle_callback( const void* context ) {
   // skip if list is empty
   if ( list_empty( timer_list ) ) {
     return;
@@ -280,11 +291,17 @@ void timer_handle_callback( void ) {
     }
     // debug output
     #if defined( PRINT_TIMER )
+      auto const peek = task_queue_peek();
       DEBUG_OUTPUT(
-        "rpc = %zu, thread = %p, thread->process = %p\r\n",
+        "rpc = %zu, id = %"PRIu64" thread = %p, thread->process = %p, handled = %d, vruntime = %"PRIu64" / %"PRIu64" / %"PRIu64"\r\n",
         entry->rpc,
+        entry->id,
         entry->thread,
-        entry->thread->process
+        entry->thread->process,
+        entry->handled,
+        entry->thread->vruntime,
+        task_queue_min_vruntime(),
+        peek ? peek->vruntime : ( uint64_t )0
       )
     #endif
     // raise rpc without data if not handled
@@ -321,7 +338,16 @@ void timer_handle_callback( void ) {
         ! task_thread_try_switch_to
         || task_thread_try_switch_to->weight < entry->thread->weight
       ) {
-        task_thread_try_switch_to = entry->thread;
+        if ( entry->thread != task_thread_current_thread ) {
+          task_thread_try_switch_to = entry->thread;
+        }
+      }
+      // in case we're executed from user and thread is not current thread trigger process
+      if (
+        EVENT_ORIGIN_USER == event_determine_origin( context )
+        && task_thread_try_switch_to
+      ) {
+        event_enqueue( EVENT_PROCESS );
       }
     }
     // cache current and set to next

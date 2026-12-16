@@ -224,7 +224,7 @@ response_t dwhci_free_channel( const uint8_t channel ) {
   // check channel
   if ( channel >= configuration.channel.count ) {
     // error output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Invalid channel number\r\n" )
     #endif
     // return error
@@ -235,7 +235,7 @@ response_t dwhci_free_channel( const uint8_t channel ) {
   // ensure channel is allocated
   if (!(configuration.channel.allocated & mask)) {
     // error output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
         EARLY_STARTUP_PRINT( "Channel not allocated\r\n" )
     #endif
     // return error
@@ -261,7 +261,7 @@ response_t dwhci_queue_add_entry( const void* data, const size_t size, const dwh
   channel_queue_entry_t* entry = mmap( nullptr, sizeof( *entry ), PROT_READ | PROT_WRITE, MAP_ANONYMOUS, -1, 0 );
   if ( MAP_FAILED == entry ) {
     // some debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to allocate entry for queue\r\n" )
     #endif
     // return memory error
@@ -273,7 +273,7 @@ response_t dwhci_queue_add_entry( const void* data, const size_t size, const dwh
   void* dup_data = mmap( nullptr, size, PROT_READ | PROT_WRITE, MAP_ANONYMOUS, -1, 0 );
   if ( MAP_FAILED == dup_data ) {
     // some debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to duplicate data\r\n" )
     #endif
     // free entry
@@ -295,7 +295,7 @@ response_t dwhci_queue_add_entry( const void* data, const size_t size, const dwh
   // handle map failed
   if ( MAP_FAILED == entry->buffer ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to allocate buffer\r\n" )
     #endif
     // free entry again
@@ -350,7 +350,7 @@ response_t dwhci_queue_remove_entry( channel_queue_entry_t* entry, const bool fr
   // validate data
   if ( ! entry ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Invalid entry passed for removal\r\n" )
     #endif
     // return einval
@@ -428,7 +428,7 @@ response_t dwhci_queue_get_active_by_channel(
     current = current->next;
   }
   // error output
-  #if defined( DWHCI_ENABLE_DEBUG )
+  #if defined( DWHCI_ENABLE_ERROR )
     EARLY_STARTUP_PRINT( "Invalid channel number\r\n" )
   #endif
   // return einval
@@ -447,7 +447,7 @@ response_t dwhci_next_usb_pid( const dwhci_channel_state_t last_usb_pid, const u
   // validate output
   if ( ! output ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Invalid output passed for Next USB PID\r\n" )
     #endif
     // return error
@@ -489,7 +489,7 @@ response_t dwhci_next_usb_pid( const dwhci_channel_state_t last_usb_pid, const u
       break;
     default:
       // debug output
-      #if defined( DWHCI_ENABLE_DEBUG )
+      #if defined( DWHCI_ENABLE_ERROR )
         EARLY_STARTUP_PRINT( "Invalid channel passed for Next USB PID\r\n" )
       #endif
       // return einval
@@ -556,7 +556,7 @@ response_t dwhci_channel_prepare_dma( channel_queue_entry_t* entry ) {
     ( uintptr_t )entry->buffer, entry->data_size );
   if ( errno ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to translate buffer to phys: %s\r\n",
         strerror( errno ) )
     #endif
@@ -681,7 +681,7 @@ response_t dwhci_channel_send_async_stop_channel( channel_queue_entry_t* entry, 
   if ( free_channel ) {
     const response_t result = dwhci_disable_channel_interrupt( entry->channel );
     if ( HCD_RESPONSE_OK != result ) {
-      #if defined( DWHCI_ENABLE_DEBUG )
+      #if defined( DWHCI_ENABLE_ERROR )
         EARLY_STARTUP_PRINT( "Unable to disable channel interrupt\r\n" )
       #endif
       return result;
@@ -784,7 +784,7 @@ response_t dwhci_channel_send_async_stop_channel( channel_queue_entry_t* entry, 
     const response_t result = dwhci_free_channel( entry->channel );
     if ( HCD_RESPONSE_OK != result ) {
       // debug output
-      #if defined( DWHCI_ENABLE_DEBUG )
+      #if defined( DWHCI_ENABLE_ERROR )
         EARLY_STARTUP_PRINT( "Unable to free channel %"PRIu8"\r\n", entry->channel )
       #endif
       // return result
@@ -841,7 +841,7 @@ response_t dwhci_channel_send_async_setup( channel_queue_entry_t* entry ) {
   // handle error
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to prepare dma for channel\r\n" )
     #endif
     // return result
@@ -861,7 +861,7 @@ response_t dwhci_channel_send_async_setup( channel_queue_entry_t* entry ) {
   // handle error
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to prepare allocated channel\r\n" )
     #endif
     // return result
@@ -906,7 +906,7 @@ response_t dwhci_channel_send_async_data( channel_queue_entry_t* entry ) {
   // handle error
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to prepare dma for channel\r\n" )
     #endif
     // return result
@@ -926,7 +926,7 @@ response_t dwhci_channel_send_async_data( channel_queue_entry_t* entry ) {
   // handle error
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to prepare allocated channel\r\n" )
     #endif
     // return result
@@ -936,7 +936,7 @@ response_t dwhci_channel_send_async_data( channel_queue_entry_t* entry ) {
   result = dwhci_channel_send_async_start_channel( entry );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to start async channel\r\n" )
     #endif
     // return result
@@ -1004,7 +1004,7 @@ response_t dwhci_channel_send_async_ack( channel_queue_entry_t* entry ) {
   // handle error
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to prepare dma for channel\r\n" )
     #endif
     // return result
@@ -1024,7 +1024,7 @@ response_t dwhci_channel_send_async_ack( channel_queue_entry_t* entry ) {
   // handle error
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to prepare allocated channel\r\n" )
     #endif
     // return result
@@ -1034,7 +1034,7 @@ response_t dwhci_channel_send_async_ack( channel_queue_entry_t* entry ) {
   result = dwhci_channel_send_async_start_channel( entry );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to start async channel\r\n" )
     #endif
     // return result
@@ -1067,7 +1067,7 @@ response_t dwhci_channel_send_async_done( channel_queue_entry_t* entry ) {
   // handle error
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to stop channel\r\n")
     #endif
     // return result
@@ -1080,13 +1080,14 @@ response_t dwhci_channel_send_async_done( channel_queue_entry_t* entry ) {
     #if defined( DWHCI_ENABLE_DEBUG )
       EARLY_STARTUP_PRINT( "Clearing timeout\r\n" )
     #endif
-    // clear tim
+    // clear timer
     _syscall_timer_release( entry->timer );
+    entry->timer = 0;
   }
   // attach shared memory
   void* shm = _syscall_memory_shared_attach( message->shm_id, 0 );
   if ( errno ) {
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to attach shared memory again\r\n" )
     #endif
     // return error
@@ -1113,7 +1114,7 @@ response_t dwhci_channel_send_async_done( channel_queue_entry_t* entry ) {
   vfs_ioctl_perform_response_t* response = mmap( nullptr, response_size, PROT_READ | PROT_WRITE, MAP_ANONYMOUS, -1, 0 );
   if ( MAP_FAILED == response ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to allocate memory for response\r\n" )
     #endif
     // return error
@@ -1133,7 +1134,7 @@ response_t dwhci_channel_send_async_done( channel_queue_entry_t* entry ) {
   result = dwhci_queue_remove_entry( entry, true );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to remove entry\r\n" )
     #endif
     // return result
@@ -1167,7 +1168,7 @@ response_t dwhci_channel_send_cancel( channel_queue_entry_t* entry ) {
   const response_t result = dwhci_channel_send_async_stop_channel( entry, false );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to stop channel: %d\r\n", result )
     #endif
     // return result
@@ -1194,7 +1195,7 @@ response_t dwhci_channel_send_cancel_done( channel_queue_entry_t* entry ) {
   response_t result = dwhci_channel_send_async_stop_channel( entry, true );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to stop channel\r\n")
     #endif
     // return result
@@ -1209,7 +1210,7 @@ response_t dwhci_channel_send_cancel_done( channel_queue_entry_t* entry ) {
   vfs_ioctl_perform_response_t* response = mmap( nullptr, response_size, PROT_READ | PROT_WRITE, MAP_ANONYMOUS, -1, 0 );
   if ( MAP_FAILED == response ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to allocate memory for response\r\n" )
     #endif
     // return error
@@ -1229,7 +1230,7 @@ response_t dwhci_channel_send_cancel_done( channel_queue_entry_t* entry ) {
   result = dwhci_queue_remove_entry( entry, true );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to remove entry\r\n" )
     #endif
     // return result
@@ -1239,7 +1240,7 @@ response_t dwhci_channel_send_cancel_done( channel_queue_entry_t* entry ) {
   result = dwhci_continue_next( nullptr );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to continue with next request\r\n" )
     #endif
     // return result
@@ -1317,7 +1318,7 @@ response_t dwhci_channel_send_async(
     DWHCI_QUEUE_SETUP, &entry );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to add request to queue\r\n" )
     #endif
     // return result
@@ -1349,7 +1350,7 @@ response_t dwhci_channel_send_async(
   result = dwhci_allocate_channel( &channel );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to allocate a channel, entry is queued\r\n" )
     #endif
     // adjust state
@@ -1364,7 +1365,7 @@ response_t dwhci_channel_send_async(
   result = dwhci_enable_channel_interrupt( channel );
   // handle error
   if ( HCD_RESPONSE_OK != result ) {
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to enable channel interrupt\r\n" )
     #endif
     // free channel again
@@ -1379,9 +1380,10 @@ response_t dwhci_channel_send_async(
     // acquire timeout
     entry->timer = timer_acquire( entry->setup_timeout );
     // handle error
-    if ( errno ) {
+    const int e = errno;
+    if ( e && e != ETIME ) {
       // debug output
-      #if defined( DWHCI_ENABLE_DEBUG )
+      #if defined( DWHCI_ENABLE_ERROR )
         EARLY_STARTUP_PRINT( "Unable to acquire timeout\r\n" )
       #endif
       // free channel again
@@ -1414,9 +1416,10 @@ response_t dwhci_channel_poll_async_data( channel_queue_entry_t* entry ) {
     // acquire timeout
     entry->timer = timer_acquire( uint32_max( entry->interval * 3, 50 ) );
     // handle error
-    if ( errno ) {
+    const int e = errno;
+    if ( e && e != ETIME ) {
       // debug output
-      #if defined( DWHCI_ENABLE_DEBUG )
+      #if defined( DWHCI_ENABLE_ERROR )
        EARLY_STARTUP_PRINT( "Unable to acquire timeout\r\n" )
       #endif
       // return error
@@ -1443,7 +1446,7 @@ response_t dwhci_channel_poll_async_data( channel_queue_entry_t* entry ) {
   // handle error
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to prepare dma for channel\r\n" )
     #endif
     // return result
@@ -1465,7 +1468,7 @@ response_t dwhci_channel_poll_async_data( channel_queue_entry_t* entry ) {
   // handle error
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to prepare allocated channel\r\n" )
     #endif
     // return result
@@ -1554,7 +1557,7 @@ response_t dwhci_channel_poll_async_done( channel_queue_entry_t* entry ) {
     vfs_ioctl_perform_response_t* response = mmap( nullptr, response_size, PROT_READ | PROT_WRITE, MAP_ANONYMOUS, -1, 0 );
     if ( MAP_FAILED == response ) {
       // debug output
-      #if defined( DWHCI_ENABLE_DEBUG )
+      #if defined( DWHCI_ENABLE_ERROR )
         EARLY_STARTUP_PRINT( "Unable to allocate memory for response\r\n" )
       #endif
       // return error
@@ -1620,9 +1623,16 @@ response_t dwhci_channel_poll_async_done( channel_queue_entry_t* entry ) {
   }
   // handle stall by cancelling
   if ( entry->error & LIBUSB_TRANSFER_ERROR_STALL ) {
-    EARLY_STARTUP_PRINT( "STALL ERROR\r\n" )
+    // debug output
+    #if defined( DWHCI_ENABLE_ERROR )
+      EARLY_STARTUP_PRINT( "STALL ERROR\r\n" )
+    #endif
     entry->status = DWHCI_QUEUE_CANCEL;
   } else {
+    // debug output
+    #if defined( DWHCI_ENABLE_DEBUG )
+      EARLY_STARTUP_PRINT( "entry->error = %#x\r\n", entry->error )
+    #endif
     entry->error = 0;
   }
   #if defined( DWHCI_ENABLE_DEBUG )
@@ -1633,18 +1643,28 @@ response_t dwhci_channel_poll_async_done( channel_queue_entry_t* entry ) {
   if ( wait_time > 0 ) {
     // acquire timeout
     entry->poll_timer_id = timer_acquire( wait_time );
+    const int e = errno;
     // handle error
-    if ( errno ) {
+    if ( e && e != ETIME ) {
       // debug output
-      #if defined( DWHCI_ENABLE_DEBUG )
+      #if defined( DWHCI_ENABLE_ERROR )
         EARLY_STARTUP_PRINT( "Unable to acquire timeout: %s\r\n", strerror( errno ) )
       #endif
       // return error
       return HCD_RESPONSE_ERROR_IO;
     }
+    // handle passed
+    if ( e && e == ETIME ) {
+      #if defined( DWHCI_ENABLE_DEBUG )
+        EARLY_STARTUP_PRINT( "Timeout already reached\r\n" )
+      #endif
+      entry->poll_timer_id = 0;
+      entry->status = DWHCI_QUEUE_POLL_STATUS_DATA;
+    }
     // debug output
     #if defined( DWHCI_ENABLE_DEBUG )
-      EARLY_STARTUP_PRINT( "timer id = %"PRIu64"\r\n", entry->poll_timer_id )
+      EARLY_STARTUP_PRINT( "timer id = %"PRIu64", wait_time = %"PRIu64"\r\n",
+        entry->poll_timer_id, wait_time )
     #endif
   }
   // continue with next
@@ -1690,7 +1710,7 @@ response_t dwhci_channel_poll_async(
         PROT_READ | PROT_WRITE, MAP_ANONYMOUS, -1, 0 );
       if ( MAP_FAILED == response ) {
         // debug output
-        #if defined( DWHCI_ENABLE_DEBUG )
+        #if defined( DWHCI_ENABLE_ERROR )
           EARLY_STARTUP_PRINT( "Unable to allocate memory for response\r\n" )
         #endif
         // return error
@@ -1723,7 +1743,7 @@ response_t dwhci_channel_poll_async(
       // handle error
       if ( errno ) {
         // debug output
-        #if defined( DWHCI_ENABLE_DEBUG )
+        #if defined( DWHCI_ENABLE_ERROR )
           EARLY_STARTUP_PRINT( "Unable to send interrupt response: %s\r\n",
             strerror( errno ) )
         #endif
@@ -1746,7 +1766,7 @@ response_t dwhci_channel_poll_async(
     DWHCI_QUEUE_SETUP, &entry );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to add request to queue\r\n" )
     #endif
     // return result
@@ -1779,7 +1799,7 @@ response_t dwhci_channel_poll_async(
   result = dwhci_allocate_channel( &channel );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to allocate a channel, entry is queued\r\n" )
     #endif
     // set pending status
@@ -1794,7 +1814,7 @@ response_t dwhci_channel_poll_async(
   result = dwhci_enable_channel_interrupt( channel );
   // handle error
   if ( HCD_RESPONSE_OK != result ) {
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to enable channel interrupt\r\n" )
     #endif
     // free channel again
@@ -1820,7 +1840,7 @@ response_t dwhci_continue_next( channel_queue_entry_t* current ) {
   response_t result = dwhci_get_next_entry( &out );
   if ( HCD_RESPONSE_OK != result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to get next entry\r\n" )
     #endif
     // return result
@@ -1845,7 +1865,7 @@ response_t dwhci_continue_next( channel_queue_entry_t* current ) {
       result = dwhci_queue_remove_entry( current, false );
       if ( HCD_RESPONSE_OK != result ) {
         // debug output
-        #if defined( DWHCI_ENABLE_DEBUG )
+        #if defined( DWHCI_ENABLE_ERROR )
           EARLY_STARTUP_PRINT( "Unable to remove entry from list\r\n" )
         #endif
         // return result
@@ -1858,7 +1878,7 @@ response_t dwhci_continue_next( channel_queue_entry_t* current ) {
       // handle error
       if ( HCD_RESPONSE_OK != result ) {
         // debug output
-        #if defined( DWHCI_ENABLE_DEBUG )
+        #if defined( DWHCI_ENABLE_ERROR )
           EARLY_STARTUP_PRINT( "Unable to free channel\r\n" )
         #endif
         // return result
@@ -1888,7 +1908,7 @@ response_t dwhci_continue_next( channel_queue_entry_t* current ) {
       result = dwhci_enable_channel_interrupt( channel );
       // handle error
       if ( HCD_RESPONSE_OK != result ) {
-        #if defined( DWHCI_ENABLE_DEBUG )
+        #if defined( DWHCI_ENABLE_ERROR )
           EARLY_STARTUP_PRINT( "Unable to enable channel interrupt\r\n" )
         #endif
         // free channel again
@@ -2009,7 +2029,7 @@ response_t dwhci_cancel_by_device( const uint32_t device_number ) {
     const response_t response = dwhci_channel_async_continue( current );
     if ( HCD_RESPONSE_OK != response ) {
       // debug output
-      #if defined ( DWHCI_ENABLE_DEBUG )
+      #if defined ( DWHCI_ENABLE_ERROR )
         EARLY_STARTUP_PRINT( "Unable to start cancellation process\r\n" )
       #endif
       // return response
@@ -2074,7 +2094,7 @@ response_t dwhci_power_on( void ) {
   // handle not successful
   if ( MAILBOX_REQUEST_SUCCESSFUL != ( uint32_t )request[ 1 ] ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Request not successful: %#"PRIx32"\r\n",
         ( uint32_t )request[ 1 ] )
     #endif
@@ -2086,7 +2106,7 @@ response_t dwhci_power_on( void ) {
   // handle invalid device id returned
   if ( MAILBOX_POWER_STATE_DEVICE_USB_HCD != request[ 5 ] ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT(
         "Invalid device id returned, expected %#x but received %#"PRIX32"\r\n",
         MAILBOX_POWER_STATE_DEVICE_USB_HCD, request[ 5 ] )
@@ -2099,7 +2119,7 @@ response_t dwhci_power_on( void ) {
   // check for powered on correctly
   if ( ( request[ 6 ] & 0x3 ) != MAILBOX_SET_POWER_STATE_ON ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT(
         "Device not powered on successfully: %#"PRIx32"\r\n",
         request[ 6 ] & 0x3 )
@@ -2149,7 +2169,7 @@ response_t dwhci_core_flush_tx_fifo( const uint32_t num_fifo ) {
   // check for timeout
   if ( timeout ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Flushing tx fifo timed out\r\n" )
     #endif
     // return error
@@ -2187,7 +2207,7 @@ response_t dwhci_core_flush_rx_fifo( void ) {
   // check for timeout
   if ( timeout ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Flushing tx fifo timed out\r\n" )
     #endif
     // return error
@@ -2234,7 +2254,7 @@ response_t dwhci_init( void ) {
   // open file descriptor for mmio actions
   if ( -1 == ( fd_iomem = open( IOMEM_DEVICE_PATH, O_RDWR ) ) ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to open device\r\n" )
     #endif
     // return error response
@@ -2308,7 +2328,7 @@ response_t dwhci_init( void ) {
   // handle error
   if ( HCD_RESPONSE_OK != dwhci_result ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to power on hub\r\n" )
     #endif
     // close file descriptor
@@ -2340,7 +2360,7 @@ response_t dwhci_init( void ) {
   // handle timeout
   if ( timeout ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Wait for idle timed out\r\n" )
     #endif
     // return timeout
@@ -2369,7 +2389,7 @@ response_t dwhci_init( void ) {
   // handle timeout
   if ( timeout ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Wait for reset timed out\r\n" )
     #endif
     // return timeout
@@ -2471,7 +2491,7 @@ response_t dwhci_init( void ) {
   configuration.sof = calloc( configuration.channel.count, sizeof( start_of_frame_slot_t ) );
   if ( ! configuration.sof ) {
     // debug output
-    #if defined( DWHCI_ENABLE_DEBUG )
+    #if defined( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Start of frame array allocation failed\r\n" )
     #endif
     // return error
@@ -2522,7 +2542,7 @@ response_t dwhci_init( void ) {
     }
     // check for timeout
     if ( timeout ) {
-      #if defined( DWHCI_ENABLE_DEBUG )
+      #if defined( DWHCI_ENABLE_ERROR )
         EARLY_STARTUP_PRINT( "Unable to clear channel %"PRIu32"\r\n", channel )
       #endif
     }
@@ -2605,7 +2625,7 @@ response_t dwhci_init( void ) {
     EARLY_STARTUP_PRINT( "interrupt = %#"PRIx32"\r\n", interrupt )
   #endif
   // mask pending interrupts
-  mmio_write( ( uint32_t )PERIPHERAL_DWHCI_CORE_INT_STAT, interrupt );
+  mmio_write( PERIPHERAL_DWHCI_CORE_INT_STAT, interrupt );
 
   // debug output
   #if defined( DWHCI_ENABLE_DEBUG )

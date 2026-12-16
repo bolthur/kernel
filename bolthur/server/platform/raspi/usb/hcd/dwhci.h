@@ -25,6 +25,7 @@
 #include "response.h"
 
 //#define DWHCI_ENABLE_DEBUG 1
+#define DWHCI_ENABLE_ERROR 1
 
 typedef enum {
   DWHCI_MICRO_FRAME_DELAY_RETRY_INVALID = 0U,

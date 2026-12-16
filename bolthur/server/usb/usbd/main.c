@@ -36,7 +36,7 @@
  * @param data_info data id
  * @param response_info response info
  */
-static void check_change_done(
+[[maybe_unused]] static void check_change_done(
   [[maybe_unused]] size_t type,
   [[maybe_unused]] pid_t origin,
   const uint64_t data_info,

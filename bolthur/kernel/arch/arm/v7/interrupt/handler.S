@@ -192,6 +192,9 @@ _\name\()_exit_privileged:
   str r0, [ sp, #PRIVILEGED_PC_OFFSET ]
   // load old spsr and push back onto stack
   ldr r0, [ sp, #SPSR_OFFSET ]
+  // mask interrupts as they might have been disabled
+  orr r0, r0, #(CPSR_FIQ_INHIBIT | CPSR_IRQ_INHIBIT| CPSR_ASYNC_ABORT_INHIBIT)
+  // write back value
   str r0, [ sp, #PRIVILEGED_SPSR_OFFSET ]
   // restore lr
   ldr lr, [ sp, #LR_OFFSET ]

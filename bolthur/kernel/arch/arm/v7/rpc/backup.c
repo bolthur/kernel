@@ -107,6 +107,13 @@ rpc_backup_t* rpc_backup_create(
 
   // get thread cpu context
   const cpu_register_context_t* cpu = thread->current_context;
+  // try to get last rpc
+  rpc_backup_t* last_rpc_backup = nullptr;
+  if ( thread->process->rpc_queue && thread->process->rpc_queue->last ) {
+    last_rpc_backup = ( rpc_backup_t* )( ( uintptr_t )thread->process->rpc_queue->last->data );
+    // adjust cpu if last_rpc_backup is valid
+    cpu = last_rpc_backup->context;
+  }
   // reserve space for backup context
   backup->context = cpu_pool_pop();
   if ( ! backup->context ) {
@@ -195,8 +202,13 @@ rpc_backup_t* rpc_backup_create(
       thread->process->id, backup->thread_state, thread->state )
   #endif
   // save thread state and state data
-  backup->thread_state = thread->state;
-  backup->thread_state_data.data_size = thread->state_data.data_size;
+  if ( last_rpc_backup ) {
+    backup->thread_state = last_rpc_backup->thread_state;
+    backup->thread_state_data.data_size = last_rpc_backup->thread_state_data.data_size;
+  } else {
+    backup->thread_state = thread->state;
+    backup->thread_state_data.data_size = thread->state_data.data_size;
+  }
   // in case thread state is rpc wait for call we need to go back to active
   // after rpc, because it may be a sleep that is active
   if ( TASK_THREAD_STATE_RPC_WAIT_FOR_CALL == backup->thread_state ) {

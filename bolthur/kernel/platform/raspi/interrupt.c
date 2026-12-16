@@ -180,8 +180,7 @@ void interrupt_handle_possible( void* context, const bool fast ) {
     interrupt_handle(
       ARM_CORE0_TIMER_INTERRUPT,
       INTERRUPT_NORMAL,
-      context,
-      true
+      context
     );
   }
   // handle gpu interrupt
@@ -197,8 +196,7 @@ void interrupt_handle_possible( void* context, const bool fast ) {
       interrupt_handle(
         ( size_t )interrupt_number,
         INTERRUPT_NORMAL,
-        context,
-        true
+        context
       );
       pending1 &= ( pending1 - 1 );
     }
@@ -208,8 +206,7 @@ void interrupt_handle_possible( void* context, const bool fast ) {
       interrupt_handle(
         ( size_t )interrupt_number + 32,
         INTERRUPT_NORMAL,
-        context,
-        true
+        context
       );
       pending2 &= ( pending2 - 1 );
     }
@@ -225,8 +222,7 @@ void interrupt_handle_possible( void* context, const bool fast ) {
     interrupt_handle(
       ( size_t )interrupt_number,
       INTERRUPT_FAST,
-      context,
-      true
+      context
     );
   }
 }
