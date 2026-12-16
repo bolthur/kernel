@@ -23,7 +23,6 @@
 #include "../../../../rpc/generic.h"
 #include "../../cache.h"
 #include "../../../../cache.h"
-#include "../../../../serial.h"
 #include "../../../../syscall.h"
 #include "../../../../timer.h"
 #include "../../../../rpc/backup.h"
@@ -146,7 +145,7 @@ bool rpc_generic_restore( task_thread_t* thread ) {
         tmp->thread->process->id, ( void* )tmp, tmp->active ? 1 : 0 )
     #endif
     // handle not active
-    if ( ! tmp->active && ( ! tmp->prepared || ( tmp->prepared && tmp->thread == thread ) ) ) {
+    if ( ! tmp->active && tmp->thread == thread ) {
       // set next
       next = tmp;
       // break
@@ -161,7 +160,7 @@ bool rpc_generic_restore( task_thread_t* thread ) {
     #if defined( PRINT_RPC )
       DEBUG_OUTPUT( "next->thread_state = %d\r\n", next->thread_state )
       DEBUG_OUTPUT( "SPSR: %#"PRIx32"\r\n",
-        (( cpu_register_context_t* )next->context)->reg.spsr)
+        ( ( cpu_register_context_t* )next->context )->reg.spsr )
       DUMP_REGISTER( next->context )
       DEBUG_OUTPUT( "Preparing another queued rpc entry\r\n" )
     #endif
@@ -196,6 +195,20 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
     backup->thread->current_active_backup = backup;
     // set handling interrupt flag if interrupt
     backup->thread->handling_interrupt = backup->is_interrupt;
+    // reset thread state if thread is active and it was pushed to queued
+    if ( backup->thread == task_thread_current_thread ) {
+      // set to active if state is queued
+      if ( TASK_THREAD_STATE_RPC_QUEUED == backup->thread->state ) {
+        // set active state
+        task_thread_set_state( backup->thread, TASK_THREAD_STATE_RPC_ACTIVE );
+        // dequeue blocked
+        task_queue_dequeue_blocked( backup->thread );
+      }
+      // invalidate instruction cache
+      cache_invalidate_instruction_cache();
+      // flush branch target
+      cache_flush_branch_target();
+    }
     // return success
     return true;
   }
@@ -278,27 +291,6 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
       // return error
       return false;
     }
-    // handle already interrupt
-    if ( active->is_interrupt ) {
-      // debug output
-      #if defined( PRINT_RPC )
-        DEBUG_OUTPUT( "Already handling interrupt\r\n" )
-      #endif
-      // insert before active item
-      backup->list_item = list_insert_item_after( backup->thread->process->rpc_queue,
-        active->list_item, backup->list_item );
-      // check for error
-      if ( ! backup->list_item ) {
-        // debug output
-        #if defined( PRINT_RPC )
-          DEBUG_OUTPUT( "Unable to insert backup before active\r\n" )
-        #endif
-        // return error
-        return false;
-      }
-      // return success
-      return true;
-    }
     // insert before active item
     backup->list_item = list_insert_item_before( backup->thread->process->rpc_queue,
       active->list_item, backup->list_item );
@@ -325,6 +317,7 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
     backup->thread_state_data.data_size = backup->thread->state_data.data_size;
     memcpy( backup->context, backup->thread->current_context,
       sizeof( cpu_register_context_t ) );
+    // toggle squeezed_in to true
     backup->squeezed_in = true;
     // debug output
     #if defined( PRINT_RPC )
@@ -343,7 +336,10 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
   }
 
   // handle timer
-  if ( backup->thread->interruptable_sleep_timer ) {
+  if (
+    backup->thread->interruptable_sleep_timer
+    && ! backup->thread->interruptable_sleep_timer->handled
+  ) {
     // mark as handled to prevent raise of rpc
     backup->thread->interruptable_sleep_timer->handled = true;
     // iterate through rpc queue

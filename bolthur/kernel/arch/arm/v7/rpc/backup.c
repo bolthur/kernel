@@ -108,7 +108,7 @@ rpc_backup_t* rpc_backup_create(
   // get thread cpu context
   const cpu_register_context_t* cpu = thread->current_context;
   // try to get last rpc
-  rpc_backup_t* last_rpc_backup = nullptr;
+  const rpc_backup_t* last_rpc_backup = nullptr;
   if ( thread->process->rpc_queue && thread->process->rpc_queue->last ) {
     last_rpc_backup = ( rpc_backup_t* )( ( uintptr_t )thread->process->rpc_queue->last->data );
     // adjust cpu if last_rpc_backup is valid

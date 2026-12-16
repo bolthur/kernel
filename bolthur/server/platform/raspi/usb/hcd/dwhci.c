@@ -707,19 +707,8 @@ response_t dwhci_channel_send_async_stop_channel( channel_queue_entry_t* entry, 
     #if defined( DWHCI_ENABLE_DEBUG )
       EARLY_STARTUP_PRINT( "characteristic = %#"PRIx32"\r\n", characteristic )
     #endif
-    // reset channel in case ...
-    if (
-      // ... it's still running
-      characteristic & HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 )
-      // ... a split transaction is about to be cancelled
-      /*|| (
-        (
-          DWHCI_QUEUE_POLL_STATUS_CANCEL == entry->status
-          || DWHCI_QUEUE_CHANNEL_STATUS_DATA_CANCEL_RETRY == entry->status
-          || DWHCI_QUEUE_CHANNEL_STATUS_ACK_CANCEL_RETRY == entry->status
-        ) && DWHCI_SPLIT_PHASE_CSPLIT == entry->split_phase
-      )*/
-    ) {
+    // reset channel in case it's still running
+    if ( characteristic & HCD_DWHCI_CHAN_CHARACTER_ENABLE( 1 ) ) {
       #if defined( DWHCI_ENABLE_DEBUG )
         EARLY_STARTUP_PRINT( "CANCELLING CHANNEL\r\n" )
       #endif

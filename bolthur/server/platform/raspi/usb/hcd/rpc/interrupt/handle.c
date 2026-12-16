@@ -460,6 +460,13 @@ void rpc_interrupt_handle(
         entry->buffer_size_to_transfer = 0;
       }
 
+      // print error if set
+      #if defined( DWHCI_ENABLE_ERROR )
+        if ( error ) {
+          EARLY_STARTUP_PRINT( "Error while handling request: %#x\r\n", entry->error )
+        }
+      #endif
+
       // handle csplit for interrupt polling
       if (
         DWHCI_SPLIT_PHASE_CSPLIT == entry->split_phase // handle split phase csplit
@@ -783,8 +790,8 @@ void rpc_interrupt_handle(
       const uint16_t passed_micro_frames = ( current - start ) & 0x3FFF;
       const uint16_t micro_frames_to_wait = entry->dwhci.retry_in_micro_frames >= passed_micro_frames ?
         ( uint16_t )entry->dwhci.retry_in_micro_frames - passed_micro_frames : 0;
-      // default: no restart
-      bool restart = false;
+      // restart flag
+      bool restart;
       // handle more than 4 uframes as restart for polling
       if ( DWHCI_QUEUE_POLL_STATUS_DATA == entry->status ) {
         restart = 4 <= passed_micro_frames;
@@ -861,11 +868,11 @@ void rpc_interrupt_handle(
       }
       // restart ssplit
       // get now
-      uint16_t now = mmio_read( PERIPHERAL_DWHCI_HOST_FRM_NUM ) & 0x3FFF;
+      const uint16_t now = mmio_read( PERIPHERAL_DWHCI_HOST_FRM_NUM ) & 0x3FFF;
       // calculate regular ssplit
       uint16_t next_ssplit = ( now + 1 ) & 0x3FFF;
       // get uframe in frame
-      uint8_t uframe_in_frame = now & 0x7;
+      const uint8_t uframe_in_frame = now & 0x7;
       // handle wait
       if ( PORT_SPEED_HIGH == configuration.host_port_speed && 1 < uframe_in_frame ) {
         next_ssplit = ( now + ( 8 - uframe_in_frame ) ) & 0x3FFF;
