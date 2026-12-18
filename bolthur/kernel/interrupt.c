@@ -426,7 +426,8 @@ void interrupt_handle( const size_t num, const interrupt_type_t type, void* cont
         0,
         true,
         true,
-        false
+        false,
+        context
       );
       // handle error by skip
       if ( rpc ) {

@@ -107,6 +107,7 @@ bool rpc_generic_restore( task_thread_t* thread ) {
   if ( backup->sync_return_on_end ) {
     // populate return for sync request ( rpc raise is waiting at source )
     syscall_populate_success64( thread->current_context, backup->sync_return_data_id );
+    // debug output
     #if defined( PRINT_RPC )
       DEBUG_OUTPUT(
         "unblock threads of process %d and blocked data %zu\r\n",
@@ -130,7 +131,7 @@ bool rpc_generic_restore( task_thread_t* thread ) {
     )
   #endif
   // finally remove found entry
-  list_remove_item( thread->process->rpc_queue, backup->list_item, true );
+  assert( list_remove_item( thread->process->rpc_queue, backup->list_item, true ) );
   // get first list item
   auto item = thread->process->rpc_queue->first;
   // initialize next backup
@@ -165,20 +166,21 @@ bool rpc_generic_restore( task_thread_t* thread ) {
       DEBUG_OUTPUT( "Preparing another queued rpc entry\r\n" )
     #endif
     // return prepared invoke
-    return rpc_generic_prepare_invoke( next );
+    return rpc_generic_prepare_invoke( next, nullptr );
   }
   // return success
   return true;
 }
 
 /**
- * @fn bool rpc_generic_prepare_invoke(rpc_backup_t*)
+ * @fn bool rpc_generic_prepare_invoke(rpc_backup_t*, const void*)
  * @brief Prepare rpc invoke with backup data
  *
  * @param backup
+ * @param context
  * @return
  */
-bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
+bool rpc_generic_prepare_invoke( rpc_backup_t* backup, const void* context ) {
   // debug output
   #if defined( PRINT_RPC )
     DEBUG_OUTPUT( "rpc_generic_prepare_invoke( %p )!\r\n", backup )
@@ -291,6 +293,27 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
       // return error
       return false;
     }
+    // handle origin is kernel and thread is current active. This can happen
+    // when thread is calling e.g. finish svc and a fast interrupt occurs
+    if (
+      EVENT_ORIGIN_KERNEL == event_determine_origin( context )
+      && backup->thread == task_thread_current_thread
+    ) {
+      // insert before active item
+      backup->list_item = list_insert_item_after( backup->thread->process->rpc_queue,
+        active->list_item, backup->list_item );
+      // check for error
+      if ( ! backup->list_item ) {
+        // debug output
+        #if defined( PRINT_RPC )
+          DEBUG_OUTPUT( "Unable to insert backup after active\r\n" )
+        #endif
+        // return error
+        return false;
+      }
+      // return success
+      return true;
+    }
     // insert before active item
     backup->list_item = list_insert_item_before( backup->thread->process->rpc_queue,
       active->list_item, backup->list_item );
@@ -311,7 +334,7 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup ) {
       backup->thread_state = TASK_THREAD_STATE_RPC_QUEUED;
     }
     backup->state_to_use = backup->thread->state;
-    if ( backup->thread_state == TASK_THREAD_STATE_RPC_WAIT_FOR_RETURN ) {
+    if ( TASK_THREAD_STATE_RPC_WAIT_FOR_RETURN == backup->thread_state ) {
       backup->state_to_use = TASK_THREAD_STATE_RPC_QUEUED;
     }
     backup->thread_state_data.data_size = backup->thread->state_data.data_size;

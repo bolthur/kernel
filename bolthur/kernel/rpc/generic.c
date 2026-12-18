@@ -296,7 +296,7 @@ void rpc_generic_destroy_mailbox( task_process_t* proc ) {
 }
 
 /**
- * @fn rpc_backup_t* rpc_generic_raise(task_thread_t*, task_process_t*, const size_t, void*, size_t, task_thread_t*, const bool, const uint64_t, const bool, const bool, const bool)
+ * @fn rpc_backup_t* rpc_generic_raise(task_thread_t*, task_process_t*, const size_t, void*, size_t, task_thread_t*, const bool, const uint64_t, const bool, const bool, const bool, const void*)
  * @brief Raise a rpc in target from source
  * @param source
  * @param target
@@ -309,6 +309,7 @@ void rpc_generic_destroy_mailbox( task_process_t* proc ) {
  * @param disable_data
  * @param is_interrupt
  * @param is_timer
+ * @param context
  * @return
  */
 rpc_backup_t* rpc_generic_raise(
@@ -322,7 +323,8 @@ rpc_backup_t* rpc_generic_raise(
   const uint64_t origin_data_id,
   const bool disable_data,
   const bool is_interrupt,
-  const bool is_timer
+  const bool is_timer,
+  const void* context
 ) {
   // debug output
   #if defined( PRINT_RPC )
@@ -386,7 +388,7 @@ rpc_backup_t* rpc_generic_raise(
     }
   }
   // prepare thread
-  if ( ! rpc_generic_prepare_invoke( backup ) ) {
+  if ( ! rpc_generic_prepare_invoke( backup, context ) ) {
     // debug output
     #if defined( PRINT_RPC )
       DEBUG_OUTPUT( "Error while preparing target %d\r\n", target->id )

@@ -172,7 +172,8 @@ void syscall_rpc_raise( void* context ) {
     origin_rpc_data_id,
     false,
     false,
-    false
+    false,
+    nullptr
   );
   // free duplicate again
   if ( dup_data ) {
@@ -557,7 +558,8 @@ void syscall_rpc_ret( void* context ) {
       blocked_data_id,
       false,
       false,
-      false
+      false,
+      nullptr
     );
     #if defined( PRINT_SYSCALL )
       DEBUG_OUTPUT(

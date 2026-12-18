@@ -120,13 +120,6 @@ rpc_backup_t* rpc_backup_create(
     rpc_backup_destroy( backup );
     return nullptr;
   }
-  // load cpu into cache before copying it
-  auto const ptr = ( const uint8_t* )cpu->raw;
-  constexpr size_t total_size = sizeof( uint32_t ) * CPU_CONTEXT_WORD_SIZE;
-  constexpr size_t cache_size = 32;
-  for ( size_t offset = 0; offset < total_size; offset += cache_size ) {
-    __builtin_prefetch( ptr + offset, 0, 3 );
-  }
   // debug output
   #if defined( PRINT_RPC )
     DEBUG_OUTPUT( "Reserved backup cpu context: %p\r\n", backup->context )

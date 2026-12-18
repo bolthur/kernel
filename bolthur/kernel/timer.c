@@ -318,7 +318,8 @@ void timer_handle_callback( const void* context ) {
         entry->id,
         true,
         false,
-        true
+        true,
+        context
       );
       // debug output
       #if defined( PRINT_TIMER )

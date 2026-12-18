@@ -169,7 +169,7 @@ bool list_empty( list_manager_t* list ) {
  * @param data data to find
  * @return list_item_t*
  */
-list_item_t* list_lookup_data( list_manager_t* list, uint64_t data ) {
+list_item_t* list_lookup_data( list_manager_t* list, const uint64_t data ) {
   // check parameter
   if ( !list ) {
     return nullptr;
@@ -228,7 +228,7 @@ list_item_t* list_lookup_item( list_manager_t* list, const list_item_t* item ) {
  * @param data data to populate
  * @return list_item_t* pointer to created node
  */
-list_item_t* list_item_create( uint64_t data ) {
+list_item_t* list_item_create( const uint64_t data ) {
   // allocate new node
   list_item_t* node = malloc( sizeof( list_item_t ) );
   // check malloc result
@@ -597,7 +597,7 @@ bool list_remove_item( list_manager_t* list, list_item_t* item, const bool clean
  * @return true
  * @return false
  */
-bool list_remove_data( list_manager_t* list, uint64_t data, const bool cleanup ) {
+bool list_remove_data( list_manager_t* list, const uint64_t data, const bool cleanup ) {
   // handle invalid parameter
   if ( !list || !data ) {
     return false;
@@ -629,7 +629,7 @@ bool list_remove_data( list_manager_t* list, uint64_t data, const bool cleanup )
  * @param data
  * @return
  */
-bool list_insert_data( list_manager_t* list, uint64_t data ) {
+bool list_insert_data( list_manager_t* list, const uint64_t data ) {
   return list->insert( list, data );
 }
 
@@ -645,7 +645,7 @@ bool list_insert_data( list_manager_t* list, uint64_t data ) {
 list_item_t* list_insert_data_before(
   list_manager_t* list,
   list_item_t* item,
-  uint64_t data
+  const uint64_t data
 ) {
   // handle item is first one
   if ( list->first == item ) {
