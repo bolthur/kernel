@@ -33,6 +33,6 @@ void cpu_pool_setup( void );
 void cpu_pool_push( const void* );
 void* cpu_pool_pop( void );
 void cpu_pool_init( void );
-void cpu_pool_expand( void );
+bool cpu_pool_expand( void );
 
 #endif //_CPU_POOL_H

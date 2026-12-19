@@ -342,9 +342,6 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup, const void* context ) {
     active->active = false;
     // manipulate states and stuff of backup
     backup->thread_state = backup->thread->state;
-    if ( TASK_THREAD_STATE_RPC_ACTIVE == backup->thread_state ) {
-      backup->thread_state = TASK_THREAD_STATE_RPC_QUEUED;
-    }
     backup->state_to_use = backup->thread->state;
     if ( TASK_THREAD_STATE_RPC_WAIT_FOR_RETURN == backup->thread_state ) {
       backup->state_to_use = TASK_THREAD_STATE_RPC_QUEUED;
@@ -427,7 +424,7 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup, const void* context ) {
   // and state is rpc queued )
   if (
     backup->thread == task_thread_current_thread
-    && backup->state_to_use == TASK_THREAD_STATE_RPC_QUEUED
+    && TASK_THREAD_STATE_RPC_QUEUED == backup->state_to_use
   ) {
     task_thread_set_state( backup->thread, TASK_THREAD_STATE_RPC_ACTIVE );
   } else {

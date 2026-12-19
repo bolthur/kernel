@@ -31,7 +31,6 @@
  * @param entry
  */
 void cpu_pool_push( const void* entry ) {
-  assert( entry );
   auto const container = CPU_POOL_GET_CONTAINER( entry );
   container->next = nullptr;
   if ( ! cpu_pool_head ) {
@@ -49,11 +48,7 @@ void cpu_pool_push( const void* entry ) {
  */
 void* cpu_pool_pop( void ) {
   // try to expand if empty
-  if ( ! cpu_pool_head ) {
-    cpu_pool_expand();
-  }
-  // handle expanse not possible
-  if ( ! cpu_pool_head ) {
+  if ( ! cpu_pool_head && ! cpu_pool_expand() ) {
     return nullptr;
   }
   // next context is taken from head
@@ -86,8 +81,10 @@ void cpu_pool_init( void ) {
     const uintptr_t addr = ( uintptr_t )( ( ( uint8_t* )cpu_pool_start ) + i * CONTEXT_STRIDE );
     // clear out
     memset( ( void* )addr, 0, sizeof( cpu_pool_t ) );
-    // push address to list
-    cpu_pool_push( &( ( cpu_pool_t* )addr )->context );
+    // get pool
+    auto const cpu = ( cpu_pool_t* )addr;
+    // push to list
+    cpu_pool_push( &cpu->context );
   }
 }
 
@@ -95,12 +92,12 @@ void cpu_pool_init( void ) {
  * @fn void cpu_pool_expand(void)
  * @brief Expand cpu pool
  */
-void cpu_pool_expand( void ) {
+bool cpu_pool_expand( void ) {
   // calculate new size
   const uintptr_t new_size = cpu_pool_size + PAGE_SIZE;
   // handle limit reached
   if ( cpu_pool_start + new_size > KERNEL_CPU_POOL_END ) {
-    return;
+    return false;
   }
   // try map it
   if ( ! virt_map_address_random(
@@ -109,7 +106,7 @@ void cpu_pool_expand( void ) {
       VIRT_MEMORY_TYPE_NORMAL,
       VIRT_PAGE_TYPE_READ | VIRT_PAGE_TYPE_WRITE
   ) ) {
-    return;
+    return false;
   }
   // get max pool count
   constexpr size_t pool_count = PAGE_SIZE / CONTEXT_STRIDE;
@@ -121,9 +118,13 @@ void cpu_pool_expand( void ) {
     const uintptr_t addr = ( uintptr_t )( ( ( uint8_t* )cpu_pool_start ) + ( max_existing_index + i ) * CONTEXT_STRIDE );
     // clear out
     memset( ( void* )addr, 0, sizeof( cpu_pool_t ) );
+    // get pool
+    auto const cpu = ( cpu_pool_t* )addr;
     // push to list
-    cpu_pool_push( &( ( cpu_pool_t* )addr )->context );
+    cpu_pool_push( &cpu->context );
   }
   // finally set new size
   cpu_pool_size = new_size;
+  // return success
+  return true;
 }

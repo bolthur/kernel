@@ -23,6 +23,7 @@
 #include "../../../../mm/virt.h"
 #include "../../../../rpc/backup.h"
 #include "../../../../cpu/pool.h"
+#include "../../../../lib/assert.h"
 #include "../../../../rpc/data.h"
 #include "../../../../rpc/pool.h"
 #if defined( PRINT_RPC )
@@ -206,9 +207,13 @@ rpc_backup_t* rpc_backup_create(
   }
   // in case thread state is rpc wait for call we need to go back to active
   // after rpc, because it may be a sleep that is active
-  if ( TASK_THREAD_STATE_RPC_WAIT_FOR_CALL == backup->thread_state ) {
+  if (
+    TASK_THREAD_STATE_RPC_WAIT_FOR_CALL == backup->thread_state
+    || TASK_THREAD_STATE_READY == backup->thread_state
+  ) {
     backup->thread_state = TASK_THREAD_STATE_ACTIVE;
   }
+  assert( TASK_THREAD_STATE_ACTIVE == backup->thread_state );
   // debug output
   #if defined( PRINT_RPC )
     DEBUG_OUTPUT(

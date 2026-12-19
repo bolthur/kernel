@@ -74,11 +74,7 @@ void rpc_pool_setup( void ) {
  */
 rpc_backup_t* rpc_pool_pop( void ) {
   // try to expand
-  if ( ! head ) {
-    rpc_pool_expand();
-  }
-  // handle still nothing in
-  if ( ! head ) {
+  if ( ! head && ! rpc_pool_expand() ) {
     return nullptr;
   }
   rpc_backup_t* backup = head;
@@ -100,6 +96,7 @@ rpc_backup_t* rpc_pool_pop( void ) {
  * @param backup
  */
 void rpc_pool_push( rpc_backup_t* backup ) {
+  backup->next = nullptr;
   if ( ! head ) {
     head = tail = backup;
     return;
@@ -122,7 +119,7 @@ void rpc_pool_init( void ) {
     // clear out backup structure
     memset( ( void* )addr, 0, sizeof( rpc_backup_t ) );
     // push it
-    rpc_pool_push( ( rpc_backup_t* ) addr );
+    rpc_pool_push( ( rpc_backup_t* )addr );
   }
 }
 
@@ -130,11 +127,11 @@ void rpc_pool_init( void ) {
  * @fn void rpc_pool_expand( void )
  * @brief Expand rpc pool
  */
-void rpc_pool_expand( void ) {
+bool rpc_pool_expand( void ) {
   const uintptr_t new_size = rpc_pool_size + PAGE_SIZE;
   // handle limit reached
   if ( rpc_pool_start + new_size > KERNEL_RPC_POOL_END ) {
-    return;
+    return false;
   }
   // try map it
   if ( ! virt_map_address_random(
@@ -143,7 +140,7 @@ void rpc_pool_expand( void ) {
       VIRT_MEMORY_TYPE_NORMAL,
       VIRT_PAGE_TYPE_READ | VIRT_PAGE_TYPE_WRITE
   ) ) {
-    return;
+    return false;
   }
   // setup
   for (
@@ -154,8 +151,10 @@ void rpc_pool_expand( void ) {
     // clear out backup structure
     memset( ( void* )addr, 0, sizeof( rpc_backup_t ) );
     // push it
-    rpc_pool_push( ( rpc_backup_t* ) addr );
+    rpc_pool_push( ( rpc_backup_t* )addr );
   }
   // finally set new size
   rpc_pool_size = new_size;
+  // return success
+  return true;
 }

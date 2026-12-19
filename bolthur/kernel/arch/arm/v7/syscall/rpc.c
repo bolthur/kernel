@@ -68,7 +68,7 @@ void syscall_rpc_raise( void* context ) {
       DEBUG_OUTPUT( "Error while preparing process!\r\n" )
     #endif
     // error return
-    syscall_populate_error( context, ( size_t )-EAGAIN );
+    syscall_populate_error64( context, ( size_t )-EAGAIN );
     // early exit
     return;
   }
@@ -79,7 +79,7 @@ void syscall_rpc_raise( void* context ) {
       DEBUG_OUTPUT( "Interrupts are not allowed to be raised!\r\n" )
     #endif
     // populate error
-    syscall_populate_error( context, ( size_t )-EINVAL );
+    syscall_populate_error64( context, ( size_t )-EINVAL );
     // early exit
     return;
   }
@@ -95,7 +95,7 @@ void syscall_rpc_raise( void* context ) {
       )
     #endif
     // populate error
-    syscall_populate_error( context, ( size_t )-ESRCH );
+    syscall_populate_error64( context, ( size_t )-ESRCH );
     // early exit
     return;
   }
@@ -106,7 +106,7 @@ void syscall_rpc_raise( void* context ) {
       DEBUG_OUTPUT( "Target not ready!\r\n" )
     #endif
     // populate error
-    syscall_populate_error( context, ( size_t )-EAGAIN );
+    syscall_populate_error64( context, ( size_t )-EAGAIN );
     // early exit
     return;
   }
@@ -118,7 +118,7 @@ void syscall_rpc_raise( void* context ) {
       DEBUG_OUTPUT( "Invalid parameters received / not mapped!\r\n" )
     #endif
     // set return and exit
-    syscall_populate_error( context, ( size_t )-EINVAL );
+    syscall_populate_error64( context, ( size_t )-EINVAL );
     // early exit
     return;
   }
@@ -136,7 +136,7 @@ void syscall_rpc_raise( void* context ) {
         )
       #endif
       // populate error
-      syscall_populate_error( context, ( size_t )-ENOMEM );
+      syscall_populate_error64( context, ( size_t )-ENOMEM );
       // early exit
       return;
     }
@@ -149,7 +149,7 @@ void syscall_rpc_raise( void* context ) {
       // free again duplicated data
       free( dup_data );
       // populate error
-      syscall_populate_error( context, ( size_t )-EIO );
+      syscall_populate_error64( context, ( size_t )-EIO );
       // early exit
       return;
     }
@@ -186,7 +186,7 @@ void syscall_rpc_raise( void* context ) {
       DEBUG_OUTPUT( "rpc raise failed!\r\n" )
     #endif
     // set error response
-    syscall_populate_error( context, ( size_t )-ENOMEM );
+    syscall_populate_error64( context, ( size_t )-ENOMEM );
     // skip rest
     return;
   }
@@ -206,7 +206,7 @@ void syscall_rpc_raise( void* context ) {
       DEBUG_OUTPUT( "no return rpc call\r\n" )
     #endif
     // set success response
-    syscall_populate_success( context, 0 );
+    syscall_populate_success64( context, 0 );
     // skip rest
     return;
   }

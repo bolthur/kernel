@@ -72,8 +72,8 @@ list_item_t* list_insert_item_before( list_manager_t*, list_item_t*, list_item_t
 list_item_t* list_insert_item_after( list_manager_t*, list_item_t*, list_item_t* );
 bool list_remove_item( list_manager_t*, list_item_t*, bool );
 bool list_remove_data( list_manager_t*, uint64_t, bool );
-size_t list_count_item( list_manager_t* );
-list_item_t* list_get_item_at_pos( list_manager_t*, size_t );
+size_t list_count_item( const list_manager_t* );
+list_item_t* list_get_item_at_pos( const list_manager_t*, size_t );
 
 int32_t list_default_lookup( const list_item_t*, uint64_t );
 void list_default_cleanup( list_item_t* );
