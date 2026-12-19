@@ -18,6 +18,7 @@
  */
 
 #include "../../../../lib/string.h"
+#include "../../../../lib/assert.h"
 #include "../../../../cpu/pool.h"
 #include "../../../../entry.h"
 #include "../../../../mm/phys.h"
@@ -30,7 +31,9 @@
  * @param entry
  */
 void cpu_pool_push( const void* entry ) {
+  assert( entry );
   auto const container = CPU_POOL_GET_CONTAINER( entry );
+  container->next = nullptr;
   if ( ! cpu_pool_head ) {
     cpu_pool_head = cpu_pool_tail = container;
     return;
@@ -45,22 +48,28 @@ void cpu_pool_push( const void* entry ) {
  * @return
  */
 void* cpu_pool_pop( void ) {
+  // try to expand if empty
   if ( ! cpu_pool_head ) {
     cpu_pool_expand();
   }
+  // handle expanse not possible
   if ( ! cpu_pool_head ) {
     return nullptr;
   }
+  // next context is taken from head
   cpu_pool_t* cpu = cpu_pool_head;
   // take last element in list
   if ( cpu_pool_head == cpu_pool_tail ) {
+    // reset head, tail and next
     cpu_pool_head = cpu_pool_tail = cpu->next = nullptr;
-    return cpu;
+    // return address to context
+    return &cpu->context;
   }
   // push head to next
   cpu_pool_head = cpu_pool_head->next;
+  // reset next pointer
   cpu->next = nullptr;
-  // return backup
+  // return cpu context
   return &cpu->context;
 }
 
@@ -70,12 +79,15 @@ void* cpu_pool_pop( void ) {
  */
 void cpu_pool_init( void ) {
   // get max pool count
-  const size_t pool_count = cpu_pool_size / sizeof( cpu_pool_t );
+  const size_t pool_count = cpu_pool_size / CONTEXT_STRIDE;
   // iterate through pool count
   for ( size_t i = 0; i < pool_count; i++ ) {
+    // calculate address
     const uintptr_t addr = ( uintptr_t )( ( ( uint8_t* )cpu_pool_start ) + i * CONTEXT_STRIDE );
+    // clear out
     memset( ( void* )addr, 0, sizeof( cpu_pool_t ) );
-    cpu_pool_push( ( cpu_pool_t* )addr );
+    // push address to list
+    cpu_pool_push( &( ( cpu_pool_t* )addr )->context );
   }
 }
 
@@ -84,6 +96,7 @@ void cpu_pool_init( void ) {
  * @brief Expand cpu pool
  */
 void cpu_pool_expand( void ) {
+  // calculate new size
   const uintptr_t new_size = cpu_pool_size + PAGE_SIZE;
   // handle limit reached
   if ( cpu_pool_start + new_size > KERNEL_CPU_POOL_END ) {
@@ -99,13 +112,17 @@ void cpu_pool_expand( void ) {
     return;
   }
   // get max pool count
-  constexpr size_t pool_count = PAGE_SIZE / sizeof( cpu_pool_t );
-  const size_t max_existing_index = cpu_pool_size / sizeof( cpu_pool_t );
+  constexpr size_t pool_count = PAGE_SIZE / CONTEXT_STRIDE;
+  // get max existing index
+  const size_t max_existing_index = cpu_pool_size / CONTEXT_STRIDE;
   // iterate through pool count
   for ( size_t i = 0; i < pool_count; i++ ) {
+    // calculate address
     const uintptr_t addr = ( uintptr_t )( ( ( uint8_t* )cpu_pool_start ) + ( max_existing_index + i ) * CONTEXT_STRIDE );
+    // clear out
     memset( ( void* )addr, 0, sizeof( cpu_pool_t ) );
-    cpu_pool_push( ( cpu_pool_t* )addr );
+    // push to list
+    cpu_pool_push( &( ( cpu_pool_t* )addr )->context );
   }
   // finally set new size
   cpu_pool_size = new_size;
