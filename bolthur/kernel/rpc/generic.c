@@ -345,7 +345,8 @@ rpc_backup_t* rpc_generic_raise(
     origin_data_id,
     disable_data,
     is_interrupt,
-    is_timer
+    is_timer,
+    context
   );
   if ( ! backup ) {
     // debug output

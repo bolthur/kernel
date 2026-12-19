@@ -46,10 +46,10 @@ static rpc_backup_t* tail;
 
 /**
  * @fn void rpc_pool_setup( void )
- * @brief Function to setup rpc pool
+ * @brief Prepare rpc pool
  */
 void rpc_pool_setup( void ) {
-  // rpc pool starts with one page => ~64 possible rpc
+  // rpc pool starts with one page => 32 possible rpc
   rpc_pool_start = KERNEL_RPC_POOL_START;
   rpc_pool_size = PAGE_SIZE;
   // map rpc pool
@@ -69,7 +69,7 @@ void rpc_pool_setup( void ) {
 
 /**
  * @fn rpc_backup_t* rpc_pool_pop( void )
- * @brief Pop an rpc from pool
+ * @brief Pop rpc from pool
  * @return
  */
 rpc_backup_t* rpc_pool_pop( void ) {
@@ -96,7 +96,7 @@ rpc_backup_t* rpc_pool_pop( void ) {
 
 /**
  * @fn void rpc_pool_push( rpc_backup_t* backup )
- * @brief Push an rpc back to pool
+ * @brief Push rpc back to pool
  * @param backup
  */
 void rpc_pool_push( rpc_backup_t* backup ) {
@@ -128,7 +128,7 @@ void rpc_pool_init( void ) {
 
 /**
  * @fn void rpc_pool_expand( void )
- * @brief expand rpc pool
+ * @brief Expand rpc pool
  */
 void rpc_pool_expand( void ) {
   const uintptr_t new_size = rpc_pool_size + PAGE_SIZE;

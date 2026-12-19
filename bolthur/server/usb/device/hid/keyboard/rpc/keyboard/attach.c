@@ -273,7 +273,7 @@ void rpc_keyboard_attach(
         return;
       }
       #if defined( KEYBOARD_ENABLE_OUTPUT )
-        EARLY_STARTUP_PRINT( "Setting idle to 0 for %"PRIu32" / %"PRIu32" / %"PRIu8" done\r\n",
+        EARLY_STARTUP_PRINT( "Setting idle to 10 for %"PRIu32" / %"PRIu32" / %"PRIu8" done\r\n",
           message->device_number, message->interface_number, report->id )
       #endif
       // duplicate report

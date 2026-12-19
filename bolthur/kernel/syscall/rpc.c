@@ -35,7 +35,6 @@
 /**
  * @fn void syscall_rpc_set_handler(void*)
  * @brief System call to set rpc handler
- *
  * @param context
  */
 void syscall_rpc_set_handler( void* context ) {
@@ -286,7 +285,7 @@ void syscall_rpc_cleanup( void* context ) {
     }
   #endif
   // cleanup if active
-  if ( active ) {
+  if ( active && ! active->is_interrupt && ! active->is_timer ) {
     rpc_generic_destroy_source_info( rpc_generic_source_info( active->data_id ) );
   }
   // populate dummy success

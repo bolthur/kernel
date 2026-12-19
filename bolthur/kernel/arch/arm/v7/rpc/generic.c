@@ -25,6 +25,7 @@
 #include "../../../../cache.h"
 #include "../../../../syscall.h"
 #include "../../../../timer.h"
+#include "../../../../cpu/pool.h"
 #include "../../../../rpc/backup.h"
 #include "../../../../lib/assert.h"
 #include "../../../../task/queue.h"
@@ -54,7 +55,7 @@ bool rpc_generic_restore( task_thread_t* thread ) {
   if ( ! backup ) {
     // debug output
     #if defined( PRINT_RPC )
-      DEBUG_OUTPUT( "No backup found set for restore!\r\n" )
+      DEBUG_OUTPUT( "No backup found for restore!\r\n" )
     #endif
     // return error
     return false;
@@ -311,6 +312,17 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup, const void* context ) {
         // return error
         return false;
       }
+      // debug output
+        #if defined( PRINT_RPC )
+        DEBUG_OUTPUT( "Duplicating backup of active one into new backup\r\n" )
+        #endif
+      // copy current restore logic from active to the backup since it is to be
+      // invoked as next
+      memcpy( backup->context, active->context, sizeof( cpu_register_context_t ) );
+      backup->thread_state = active->thread_state;
+      backup->thread_state_data.data_size = active->thread_state_data.data_size;
+      // toggle squeezed in flag depending on has next or not
+      backup->squeezed_in = backup->list_item->next;
       // return success
       return true;
     }
@@ -365,21 +377,10 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup, const void* context ) {
   ) {
     // mark as handled to prevent raise of rpc
     backup->thread->interruptable_sleep_timer->handled = true;
-    // iterate through rpc queue
-    auto item = backup->thread->process->rpc_queue->first;
-    while ( item ) {
-      // get backup
-      auto const tmp = ( rpc_backup_t* )( ( uintptr_t )item->data );
-      // handle not squeezed in
-      if ( ! tmp->squeezed_in ) {
-        tmp->thread_state = TASK_THREAD_STATE_ACTIVE;
-        break;
-      }
-      // go to next
-      item = item->next;
-    }
-    // adjust previous state
-    backup->thread_state = TASK_THREAD_STATE_ACTIVE;
+    // get last rpc item
+    auto const last_item = ( rpc_backup_t* )( ( uintptr_t )backup->thread->process->rpc_queue->last->data );
+    // adjust restore state
+    last_item->thread_state = TASK_THREAD_STATE_ACTIVE;
   }
 
   cpu_register_context_t* cpu = backup->thread->current_context;
