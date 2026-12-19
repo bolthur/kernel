@@ -88,13 +88,6 @@ rpc_backup_t* rpc_backup_create(
     #endif
     return nullptr;
   }
-
-  // debug output
-  #if defined( PRINT_RPC )
-    DEBUG_OUTPUT( "thread->id = %d\r\n", thread->id )
-    DEBUG_OUTPUT( "thread->process->id = %d\r\n", thread->process->id )
-  #endif
-
   // reserve space for backup object
   rpc_backup_t* backup = rpc_pool_pop();
   if ( ! backup ) {
@@ -103,125 +96,41 @@ rpc_backup_t* rpc_backup_create(
     #endif
     return nullptr;
   }
-  // debug output
-  #if defined( PRINT_RPC )
-    DEBUG_OUTPUT( "Reserved backup object: %p\r\n", backup )
-  #endif
-
-  // get thread cpu context
-  const cpu_register_context_t* cpu = thread->current_context;
-  // try to get last rpc
-  const rpc_backup_t* last_rpc_backup = nullptr;
-  if ( thread->process->rpc_queue && thread->process->rpc_queue->last ) {
-    last_rpc_backup = ( rpc_backup_t* )( ( uintptr_t )thread->process->rpc_queue->last->data );
-    // adjust cpu if last_rpc_backup is valid
-    cpu = last_rpc_backup->context;
-  }
   // reserve space for backup context
   backup->context = cpu_pool_pop();
   if ( ! backup->context ) {
     rpc_backup_destroy( backup );
     return nullptr;
   }
-  // debug output
-  #if defined( PRINT_RPC )
-    DEBUG_OUTPUT( "Reserved backup cpu context: %p\r\n", backup->context )
-  #endif
   // prepare and backup context area
-  memcpy( backup->context, cpu, sizeof( cpu_register_context_t ) );
-  // debug output
-  #if defined( PRINT_RPC )
-    DUMP_REGISTER( backup->context )
-  #endif
+  memset( backup->context, 0, sizeof( cpu_register_context_t ) );
   // backup parameter data as message
   backup->data_id = 0;
   if ( ! disable_data ) {
-    if ( data && data_size ) {
-      const int err = rpc_data_queue_add(
-        thread->process->id,
-        data,
-        data_size,
-        &backup->data_id
-      );
-      if ( err ) {
-        // debug output
-        #if defined( PRINT_RPC )
-          DEBUG_OUTPUT( "Adding to queue failed with code %d\r\n", err )
-        #endif
-        rpc_backup_destroy( backup );
-        return nullptr;
-      }
+    // determine payload and payload size
+    const void* payload = ( data && data_size ) ? data : "";
+    const size_t payload_size = ( data && data_size ) ? data_size : sizeof( char );
+    // add to queue
+    const int err = rpc_data_queue_add(
+      thread->process->id,
+      payload,
+      payload_size,
+      &backup->data_id
+    );
+    // handle error
+    if ( err ) {
       // debug output
       #if defined( PRINT_RPC )
-        DEBUG_OUTPUT(
-          "Sent message from process %d to %d\r\n",
-          source->process->id,
-          thread->process->id
-        )
+        DEBUG_OUTPUT( "Adding to queue failed with code %d\r\n", err )
       #endif
-    } else {
-      constexpr char dummy = '\0';
-      const int err = rpc_data_queue_add(
-        thread->process->id,
-        &dummy,
-        sizeof( char ),
-        &backup->data_id
-      );
-      if ( err ) {
-        // debug output
-        #if defined( PRINT_RPC )
-          DEBUG_OUTPUT( "Adding to queue failed with code %d\r\n", err )
-        #endif
-        rpc_backup_destroy( backup );
-        return nullptr;
-      }
-      // debug output
-      #if defined( PRINT_RPC )
-        DEBUG_OUTPUT(
-          "Sent dummy message from process %d to %d\r\n",
-          source->process->id,
-          thread->process->id
-        )
-        DEBUG_OUTPUT( "type = %zu, data_id = %zu\r\n", type, backup->data_id )
-      #endif
+      rpc_backup_destroy( backup );
+      return nullptr;
     }
   }
-  // debug output
-  #if defined( PRINT_RPC )
-    DEBUG_OUTPUT( "async: %d, type: %zu\r\n", sync ? 0 : 1, type )
-  #endif
   // populate remaining values
   backup->thread = thread;
-  // debug output
-  #if defined( PRINT_RPC )
-    DEBUG_OUTPUT( "pid: %d, backup->thread_state = %d, thread->state = %d\r\n",
-      thread->process->id, backup->thread_state, thread->state )
-  #endif
-  // save thread state and state data
-  if ( last_rpc_backup ) {
-    backup->thread_state = last_rpc_backup->thread_state;
-    backup->thread_state_data.data_size = last_rpc_backup->thread_state_data.data_size;
-  } else {
-    backup->thread_state = thread->state;
-    backup->thread_state_data.data_size = thread->state_data.data_size;
-  }
-  // in case thread state is rpc wait for call we need to go back to active
-  // after rpc, because it may be a sleep that is active
-  if (
-    TASK_THREAD_STATE_RPC_WAIT_FOR_CALL == backup->thread_state
-    || TASK_THREAD_STATE_READY == backup->thread_state
-  ) {
-    backup->thread_state = TASK_THREAD_STATE_ACTIVE;
-  }
-  assert( TASK_THREAD_STATE_ACTIVE == backup->thread_state );
-  // debug output
-  #if defined( PRINT_RPC )
-    DEBUG_OUTPUT(
-      "backup->thread_state = %d, backup->thread_state_data.data_size = %llu\r\n",
-      backup->thread_state,
-      backup->thread_state_data.data_size
-    )
-  #endif
+  backup->thread_state = TASK_THREAD_STATE_ACTIVE;
+  backup->thread_state_data.data_size = 0;
   backup->prepared = false;
   backup->source = source;
   backup->type = type;
@@ -235,11 +144,6 @@ rpc_backup_t* rpc_backup_create(
   backup->state_to_use = TASK_THREAD_STATE_RPC_QUEUED;
   backup->active = false;
   backup->list_item = nullptr;
-  backup->squeezed_in = false;
-  // debug output
-  #if defined( PRINT_RPC )
-    DEBUG_OUTPUT( "Pushing backup object to rpc queue!\r\n" )
-  #endif
   // push back backup to queue
   list_item_t* item = list_push_back_data( thread->process->rpc_queue, ( uintptr_t )backup );
   if ( ! item ) {

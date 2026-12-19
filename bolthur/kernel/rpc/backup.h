@@ -60,8 +60,6 @@ typedef struct __aligned( 64 ) rpc_backup {
   bool is_interrupt;
   /** timer flag */
   bool is_timer;
-  /** squeezed in rpc */
-  bool squeezed_in;
   /** list item of this backup */
   list_item_t* list_item;
   /** pointer to possible next backup */

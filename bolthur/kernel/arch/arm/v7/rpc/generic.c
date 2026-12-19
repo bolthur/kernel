@@ -25,7 +25,6 @@
 #include "../../../../cache.h"
 #include "../../../../syscall.h"
 #include "../../../../timer.h"
-#include "../../../../cpu/pool.h"
 #include "../../../../rpc/backup.h"
 #include "../../../../lib/assert.h"
 #include "../../../../task/queue.h"
@@ -36,40 +35,21 @@
 /**
  * @fn bool rpc_restore_thread(task_thread_t*)
  * @brief Try thread restore
- *
  * @param thread
  * @return
  */
 bool rpc_generic_restore( task_thread_t* thread ) {
-  // ensure proper states
+  // ensure proper state
   if ( TASK_THREAD_STATE_RPC_ACTIVE != thread->state ) {
-    #if defined( PRINT_RPC )
-      DEBUG_OUTPUT( "Invalid state, expected %d but received %d\r\n",
-        TASK_THREAD_STATE_RPC_ACTIVE, thread->state )
-    #endif
     return false;
   }
   // variables
   rpc_backup_t* backup = thread->current_active_backup;
   // handle nothing to restore
   if ( ! backup ) {
-    // debug output
-    #if defined( PRINT_RPC )
-      DEBUG_OUTPUT( "No backup found for restore!\r\n" )
-    #endif
     // return error
     return false;
   }
-  // debug output
-  #if defined( PRINT_RPC )
-    DEBUG_OUTPUT(
-      "backup->thread_state = %d, backup->thread_state_data.data_size = %llu\r\n",
-      backup->thread_state,
-      backup->thread_state_data.data_size
-    )
-    DUMP_REGISTER( thread->current_context )
-    DEBUG_OUTPUT( "process id = %d\r\n", thread->process->id )
-  #endif
   // restore cpu registers
   memcpy(
     thread->current_context,
@@ -83,13 +63,6 @@ bool rpc_generic_restore( task_thread_t* thread ) {
     // flush branch target
     cache_flush_branch_target();
   }
-  // debug output
-  #if defined( PRINT_RPC )
-    DUMP_REGISTER( thread->current_context )
-    DEBUG_OUTPUT( "process id = %d\r\n", thread->process->id )
-    DEBUG_OUTPUT( "pid: %d, backup thread state = %d, thread state = %d\r\n",
-      backup->thread->process->id, backup->thread->state, backup->thread_state )
-  #endif
   // set correct state
   task_thread_set_state( thread, backup->thread_state );
   // restore thread state data
@@ -108,14 +81,6 @@ bool rpc_generic_restore( task_thread_t* thread ) {
   if ( backup->sync_return_on_end ) {
     // populate return for sync request ( rpc raise is waiting at source )
     syscall_populate_success64( thread->current_context, backup->sync_return_data_id );
-    // debug output
-    #if defined( PRINT_RPC )
-      DEBUG_OUTPUT(
-        "unblock threads of process %d and blocked data %zu\r\n",
-        thread->process->id,
-        backup->sync_return_blocked_data_id
-      )
-    #endif
     // unblock if necessary
     task_unblock_threads(
       thread->process,
@@ -123,49 +88,30 @@ bool rpc_generic_restore( task_thread_t* thread ) {
       ( task_state_data_t ){ .data_size = backup->sync_return_blocked_data_id }
     );
   }
-  // debug output
-  #if defined( PRINT_RPC )
-    DEBUG_OUTPUT(
-      "backup->thread_state = %d, backup->thread_state_data.data_size = %llu\r\n",
-      backup->thread_state,
-      backup->thread_state_data.data_size
-    )
-  #endif
   // finally remove found entry
   assert( list_remove_item( thread->process->rpc_queue, backup->list_item, true ) );
-  // get first list item
-  auto item = thread->process->rpc_queue->first;
   // initialize next backup
   rpc_backup_t* next = nullptr;
-  // loop through next
-  while ( item ) {
-    // get current item
+  // first try to finish already prepared or interrupt rpc
+  for ( auto item = thread->process->rpc_queue->first; item != nullptr; item = item->next ) {
     auto const tmp = ( rpc_backup_t* )( ( uintptr_t )item->data );
-    // debug output
-    #if defined( PRINT_RPC )
-      DEBUG_OUTPUT( "%d: tmp = %p, tmp->active = %d\r\n",
-        tmp->thread->process->id, ( void* )tmp, tmp->active ? 1 : 0 )
-    #endif
-    // handle not active
-    if ( ! tmp->active && tmp->thread == thread ) {
-      // set next
+    if ( ! tmp->active && tmp->thread == thread && ( tmp->prepared || tmp->is_interrupt ) ) {
       next = tmp;
-      // break
       break;
     }
-    // go to next item
-    item = item->next;
+  }
+  // in case next is not set continue with normal rpc
+  if ( ! next ) {
+    for ( auto item = thread->process->rpc_queue->first; item != nullptr; item = item->next ) {
+      auto const tmp = ( rpc_backup_t* )( ( uintptr_t )item->data );
+      if ( ! tmp->active && tmp->thread == thread ) {
+        next = tmp;
+        break;
+      }
+    }
   }
   // handle next
   if ( next ) {
-    // debug output
-    #if defined( PRINT_RPC )
-      DEBUG_OUTPUT( "next->thread_state = %d\r\n", next->thread_state )
-      DEBUG_OUTPUT( "SPSR: %#"PRIx32"\r\n",
-        ( ( cpu_register_context_t* )next->context )->reg.spsr )
-      DUMP_REGISTER( next->context )
-      DEBUG_OUTPUT( "Preparing another queued rpc entry\r\n" )
-    #endif
     // return prepared invoke
     return rpc_generic_prepare_invoke( next, nullptr );
   }
@@ -176,7 +122,6 @@ bool rpc_generic_restore( task_thread_t* thread ) {
 /**
  * @fn bool rpc_generic_prepare_invoke(rpc_backup_t*, const void*)
  * @brief Prepare rpc invoke with backup data
- *
  * @param backup
  * @param context
  * @return
@@ -186,6 +131,9 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup, const void* context ) {
   #if defined( PRINT_RPC )
     DEBUG_OUTPUT( "rpc_generic_prepare_invoke( %p )!\r\n", backup )
   #endif
+  // cache thread and process
+  task_thread_t* const thread = backup->thread;
+  auto const proc = thread->process;
   // handle already prepared
   if ( backup->prepared ) {
     // debug output
@@ -195,17 +143,17 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup, const void* context ) {
     // set to active since it might have been deactivated beforehand
     backup->active = true;
     // set current active backup pointer
-    backup->thread->current_active_backup = backup;
+    thread->current_active_backup = backup;
     // set handling interrupt flag if interrupt
-    backup->thread->handling_interrupt = backup->is_interrupt;
+    thread->handling_interrupt = backup->is_interrupt;
     // reset thread state if thread is active and it was pushed to queued
-    if ( backup->thread == task_thread_current_thread ) {
+    if ( thread == task_thread_current_thread ) {
       // set to active if state is queued
       if ( TASK_THREAD_STATE_RPC_QUEUED == backup->thread->state ) {
         // set active state
-        task_thread_set_state( backup->thread, TASK_THREAD_STATE_RPC_ACTIVE );
+        task_thread_set_state( thread, TASK_THREAD_STATE_RPC_ACTIVE );
         // dequeue blocked
-        task_queue_dequeue_blocked( backup->thread );
+        task_queue_dequeue_blocked( thread );
       }
       // invalidate instruction cache
       cache_invalidate_instruction_cache();
@@ -215,8 +163,6 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup, const void* context ) {
     // return success
     return true;
   }
-  // get register context
-  auto const proc = backup->thread->process;
   // evaluate wait for return block
   bool wait_for_return_block = false;
   if ( TASK_THREAD_STATE_RPC_WAIT_FOR_RETURN == backup->thread->state ) {
@@ -238,13 +184,9 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup, const void* context ) {
     if ( backup->thread->handling_interrupt && ! wait_for_return_block ) {
       wait_for_return_block = true;
     }
-    #if defined( PRINT_RPC )
-      if ( wait_for_return_block ) {
-        DEBUG_OUTPUT( "%d is blocked\r\n", backup->thread->process->id )
-      }
-    #endif
   }
-  // enqueue only when state is set
+  // enqueue only when rpc is queued / active or wait for return is blocked
+  // and backup is not an interrupt
   if (
     (
       TASK_THREAD_STATE_RPC_QUEUED == backup->thread->state
@@ -252,35 +194,46 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup, const void* context ) {
       || wait_for_return_block
     ) && ! backup->is_interrupt
   ) {
-    // debug output
-    #if defined( PRINT_RPC )
-      DEBUG_OUTPUT( "%d is blocked, called from %d\r\n",
-        backup->thread->process->id, backup->source ? backup->source->process->id : 0 )
-      DEBUG_OUTPUT( "backup->thread->state = %d, pid = %d, backup->is_interrupt = %d / backup->is_timer = %d\r\n",
-        backup->thread->state, backup->thread->process->id, backup->is_interrupt, backup->is_timer )
-      DEBUG_OUTPUT( "%llu / %llu ( %d / %d - %d / %d ) / %d\r\n",
-        task_thread_current_thread->vruntime, backup->thread->vruntime,
-        task_thread_current_thread->process->id, backup->thread->process->id,
-        task_thread_current_thread->id, backup->thread->id,
-        task_thread_current_thread == backup->thread )
-      auto const t = task_queue_peek();
-      if ( t ) {
-        DEBUG_OUTPUT( "%llu / %llu ( %d / %d - %d / %d ) / %d\r\n",
-          t->vruntime, backup->thread->vruntime,
-          t->process->id, backup->thread->process->id,
-          t->id, backup->thread->id,
-          t == backup->thread )
-      }
-    #endif
     // return success
     return true;
   }
-
-  // unblock flag
-  const bool unblock_thread = TASK_THREAD_STATE_RPC_WAIT_FOR_CALL == backup->thread->state
-    || TASK_THREAD_STATE_RPC_WAIT_FOR_RETURN == backup->thread->state;
-
-  // handle nested interrupts
+  // handle origin is kernel and thread is currently active. This can happen
+  // when thread is calling e.g. finish svc and a fast interrupt occurs
+  if (
+    EVENT_ORIGIN_KERNEL == event_determine_origin( context )
+    && thread == task_thread_current_thread
+  ) {
+    // handle active backup
+    if ( thread->current_active_backup ) {
+      // get current active rpc
+      const rpc_backup_t* active = thread->current_active_backup;
+      assert( active && active != backup );
+      // remove current backup from list without cleanup
+      if ( ! list_remove_item( thread->process->rpc_queue, backup->list_item, false ) ) {
+        // debug output
+        #if defined( PRINT_RPC )
+          DEBUG_OUTPUT( "Unable to remove active from list without cleanup\r\n" )
+        #endif
+        // return error
+        return false;
+      }
+      // insert before active item
+      backup->list_item = list_insert_item_after( thread->process->rpc_queue,
+        active->list_item, backup->list_item );
+      // check for error
+      if ( ! backup->list_item ) {
+        // debug output
+        #if defined( PRINT_RPC )
+          DEBUG_OUTPUT( "Unable to insert backup after active\r\n" )
+        #endif
+        // return error
+        return false;
+      }
+    }
+    // return success
+    return true;
+  }
+  // handle nested rpc
   if ( backup->thread->current_active_backup ) {
     // get current active rpc
     rpc_backup_t* active = backup->thread->current_active_backup;
@@ -294,38 +247,6 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup, const void* context ) {
       // return error
       return false;
     }
-    // handle origin is kernel and thread is current active. This can happen
-    // when thread is calling e.g. finish svc and a fast interrupt occurs
-    if (
-      EVENT_ORIGIN_KERNEL == event_determine_origin( context )
-      && backup->thread == task_thread_current_thread
-    ) {
-      // insert before active item
-      backup->list_item = list_insert_item_after( backup->thread->process->rpc_queue,
-        active->list_item, backup->list_item );
-      // check for error
-      if ( ! backup->list_item ) {
-        // debug output
-        #if defined( PRINT_RPC )
-          DEBUG_OUTPUT( "Unable to insert backup after active\r\n" )
-        #endif
-        // return error
-        return false;
-      }
-      // debug output
-        #if defined( PRINT_RPC )
-        DEBUG_OUTPUT( "Duplicating backup of active one into new backup\r\n" )
-        #endif
-      // copy current restore logic from active to the backup since it is to be
-      // invoked as next
-      memcpy( backup->context, active->context, sizeof( cpu_register_context_t ) );
-      backup->thread_state = active->thread_state;
-      backup->thread_state_data.data_size = active->thread_state_data.data_size;
-      // toggle squeezed in flag depending on has next or not
-      backup->squeezed_in = backup->list_item->next;
-      // return success
-      return true;
-    }
     // insert before active item
     backup->list_item = list_insert_item_before( backup->thread->process->rpc_queue,
       active->list_item, backup->list_item );
@@ -338,122 +259,105 @@ bool rpc_generic_prepare_invoke( rpc_backup_t* backup, const void* context ) {
       // return error
       return false;
     }
-    // set active to inactive
+    // set currently active rpc to inactive
     active->active = false;
-    // manipulate states and stuff of backup
-    backup->thread_state = backup->thread->state;
-    backup->state_to_use = backup->thread->state;
-    if ( TASK_THREAD_STATE_RPC_WAIT_FOR_RETURN == backup->thread_state ) {
-      backup->state_to_use = TASK_THREAD_STATE_RPC_QUEUED;
-    }
-    backup->thread_state_data.data_size = backup->thread->state_data.data_size;
-    memcpy( backup->context, backup->thread->current_context,
-      sizeof( cpu_register_context_t ) );
-    // toggle squeezed_in to true
-    backup->squeezed_in = true;
-    // debug output
-    #if defined( PRINT_RPC )
-      DEBUG_OUTPUT( "enqueue rpc before current active one for %d\r\n",
-        backup->thread->process->id )
-      DEBUG_OUTPUT( "cpu->reg.pc = %"PRIx32"\r\n",
-        ( ( cpu_register_context_t* )backup->thread->current_context )->reg.pc )
-      DEBUG_OUTPUT( "cpu->reg.spsr = %"PRIx32"\r\n",
-        ( ( cpu_register_context_t* )backup->thread->current_context )->reg.spsr )
-      DEBUG_OUTPUT( "cpu->reg.pc = %"PRIx32"\r\n",
-        ( ( cpu_register_context_t* )backup->context )->reg.pc )
-      DEBUG_OUTPUT( "cpu->reg.spsr = %"PRIx32"\r\n",
-        ( ( cpu_register_context_t* )backup->context )->reg.spsr )
-      DUMP_REGISTER( backup->context )
-    #endif
   }
-
-  // handle timer
+  // cache state and evaluate necessary unblock
+  const task_thread_state_t prev_state = thread->state;
+  const bool unblock_thread = TASK_THREAD_STATE_RPC_WAIT_FOR_CALL == prev_state
+    || TASK_THREAD_STATE_RPC_WAIT_FOR_RETURN == prev_state;
+  // copy over content, state and state data
+  memcpy( backup->context, thread->current_context, sizeof( cpu_register_context_t ) );
+  backup->thread_state = prev_state;
+  backup->thread_state_data.data_size = thread->state_data.data_size;
+  // set thread state backup to active in case it's wait for call or state ready
   if (
-    backup->thread->interruptable_sleep_timer
-    && ! backup->thread->interruptable_sleep_timer->handled
+    TASK_THREAD_STATE_RPC_WAIT_FOR_CALL == backup->thread_state
+    || TASK_THREAD_STATE_READY == backup->thread_state
   ) {
-    // mark as handled to prevent raise of rpc
-    backup->thread->interruptable_sleep_timer->handled = true;
-    // get last rpc item
-    auto const last_item = ( rpc_backup_t* )( ( uintptr_t )backup->thread->process->rpc_queue->last->data );
-    // adjust restore state
-    last_item->thread_state = TASK_THREAD_STATE_ACTIVE;
+    backup->thread_state = TASK_THREAD_STATE_ACTIVE;
   }
-
-  cpu_register_context_t* cpu = backup->thread->current_context;
-  // debug output
-  #if defined( PRINT_RPC )
-    DUMP_REGISTER( cpu )
-    DEBUG_OUTPUT( "Set parameters!\r\n" )
-  #endif
+  // determine target state for execution
+  if ( thread->current_active_backup ) {
+    // case squeezed in due to interrupt
+    backup->state_to_use = ( TASK_THREAD_STATE_RPC_WAIT_FOR_RETURN == prev_state )
+      ? TASK_THREAD_STATE_RPC_QUEUED
+      : prev_state;
+  } else {
+    // not squeezed in
+    backup->state_to_use = TASK_THREAD_STATE_RPC_QUEUED;
+  }
+  // handle interruptable sleep timer
+  if (
+    thread->interruptable_sleep_timer
+    && ! thread->interruptable_sleep_timer->handled
+  ) {
+    // mark as handled
+    thread->interruptable_sleep_timer->handled = true;
+    // look for oldest backup in this thread
+    rpc_backup_t* root_backup = backup;
+    for ( auto item = proc->rpc_queue->last; item != nullptr; item = item->previous ) {
+      auto const tmp = ( rpc_backup_t* )( ( uintptr_t )item->data );
+      if ( tmp->thread == thread && tmp->prepared ) {
+        root_backup = tmp;
+        break;
+      }
+    }
+    // set thread state to active
+    root_backup->thread_state = TASK_THREAD_STATE_ACTIVE;
+  }
+  // setup user space register
+  cpu_register_context_t* cpu = thread->current_context;
   const uintptr_t sp = cpu->reg.sp;
   const uint32_t fpscr = cpu->reg.fpscr;
-  // set pc with handler
   cpu->reg.pc = proc->rpc_handler & ~1U;
   cpu->reg.lr = 0;
-  cpu->reg.sp = sp;
+  cpu->reg.sp = sp & ~0xFU;
   cpu->reg.fpscr = fpscr;
-  // align stack to max align
-  const size_t alignment = cpu->reg.sp % alignof( max_align_t );
-  if ( alignment ) {
-    cpu->reg.sp -= alignment;
-  }
-  // reset spsr
   cpu->reg.spsr = CPSR_MODE_USER;
-  // thumb mode stuff
-  if ( ( uint32_t )proc->rpc_handler & 0x1 ) {
-    // add thumb mode to spsr
+  if ( ( uint32_t )proc->rpc_handler & 0x1U ) {
     cpu->reg.spsr |= CPSR_THUMB;
+  }
+  // handle interrupt
+  if ( backup->is_interrupt ) {
+    cpu->reg.spsr |= ( CPSR_FIQ_INHIBIT | CPSR_IRQ_INHIBIT | CPSR_ASYNC_ABORT_INHIBIT );
   }
   // populate parameters
   // pass type => 32 bit
   cpu->reg.r0 = backup->type;
   // pass pid => 32 bit
-  cpu->reg.r1 = ( size_t )backup->source->process->id;
+  cpu->reg.r1 = ( backup->source && backup->source->process )
+    ? ( size_t )backup->source->process->id
+    : 0;
   // pass data id => 64 bit
   cpu->reg.r2 = ( uint32_t )backup->data_id; // lower value
-  cpu->reg.r3 = ( uint32_t )( ( backup->data_id >> 32 ) & 0xFFFFFFFF ); // higher value
+  cpu->reg.r3 = ( uint32_t )( ( backup->data_id >> 32 ) & 0xFFFFFFFFU ); // higher value
   // pass origin data id => 64 bit
-  cpu->reg.r4 = ( uint32_t )backup->origin_data_id;
-  cpu->reg.r5 = ( uint32_t )( ( backup->origin_data_id >> 32 ) & 0xFFFFFFFF );
-  // disable interrupts and fast interrupts for beginning
-  if ( backup->is_interrupt ) {
-    cpu->reg.spsr |= ( CPSR_FIQ_INHIBIT | CPSR_IRQ_INHIBIT | CPSR_ASYNC_ABORT_INHIBIT );
-  }
-  // set correct state ( set directly to active if it's the current thread
-  // and state is rpc queued )
+  cpu->reg.r4 = ( uint32_t )backup->origin_data_id; // lower value
+  cpu->reg.r5 = ( uint32_t )( ( backup->origin_data_id >> 32 ) & 0xFFFFFFFFU ); // higher value
+  // switch thread state
   if (
-    backup->thread == task_thread_current_thread
+    thread == task_thread_current_thread
     && TASK_THREAD_STATE_RPC_QUEUED == backup->state_to_use
   ) {
-    task_thread_set_state( backup->thread, TASK_THREAD_STATE_RPC_ACTIVE );
+    task_thread_set_state( thread, TASK_THREAD_STATE_RPC_ACTIVE );
   } else {
-    task_thread_set_state( backup->thread, backup->state_to_use );
+    task_thread_set_state( thread, backup->state_to_use );
   }
   // unblock if necessary
   if ( unblock_thread ) {
-    task_queue_dequeue_blocked( backup->thread );
+    task_queue_dequeue_blocked( thread );
   }
-  // debug output
-  #if defined( PRINT_RPC )
-    DEBUG_OUTPUT( "RPC FOR %d with unblock %d / %"PRIu64"\r\n",
-      backup->thread->process->id, unblock_thread, backup->thread->vruntime )
-  #endif
+  // set prepared and active
   backup->prepared = true;
   backup->active = true;
-  backup->thread->handling_interrupt = backup->is_interrupt;
-  backup->thread->current_active_backup = backup;
+  // carry over handling interrupt and set current active backup
+  thread->handling_interrupt = backup->is_interrupt;
+  thread->current_active_backup = backup;
   // handle current thread
-  if ( backup->thread == task_thread_current_thread ) {
-    // invalidate instruction cache
+  if ( thread == task_thread_current_thread ) {
     cache_invalidate_instruction_cache();
-    // flush branch target
     cache_flush_branch_target();
   }
-  // debug output
-  #if defined( PRINT_RPC )
-    DUMP_REGISTER( cpu )
-  #endif
-  // return success
   return true;
 }
