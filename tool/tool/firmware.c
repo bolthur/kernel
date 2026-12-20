@@ -371,7 +371,25 @@ bool firmware_load( void ) {
   // free url again
   free( url );
   fprintf( stdout, "[2/2] Extracting firmware %s to %s\r\n", out_file, out_path );
-  if ( 0 != access( out_path, F_OK ) ) {
+  char* extract_name = firmware_get_extract_name();
+  if ( ! extract_name ) {
+    fprintf( stderr, "firmware_get_extract_name() failed\r\n" );
+    free( cache_dir );
+    free( out_file );
+    free( out_path );
+    return false;
+  }
+  char* final_extract_path = path_join( out_path, extract_name );
+  if ( ! final_extract_path ) {
+    fprintf( stderr, "firmware_get_extract_name() failed\r\n" );
+    free( cache_dir );
+    free( out_file );
+    free( out_path );
+    free( extract_name );
+    return false;
+  }
+  free( extract_name );
+  if ( 0 != access( final_extract_path, F_OK ) ) {
     struct archive_entry *entry;
     int r;
     // attributes
@@ -393,6 +411,7 @@ bool firmware_load( void ) {
       free( cache_dir );
       free( out_file );
       free( out_path );
+      free( final_extract_path );
       return false;
     }
     // loop over all entries
@@ -408,6 +427,7 @@ bool firmware_load( void ) {
         free( cache_dir );
         free( out_file );
         free( out_path );
+        free( final_extract_path );
         archive_read_close( a );
         archive_read_free( a );
         archive_write_close( ext );
@@ -426,6 +446,7 @@ bool firmware_load( void ) {
           free( cache_dir );
           free( out_file );
           free( out_path );
+          free( final_extract_path );
           archive_read_close( a );
           archive_read_free( a );
           archive_write_close( ext );
@@ -440,6 +461,7 @@ bool firmware_load( void ) {
         free( cache_dir );
         free( out_file );
         free( out_path );
+        free( final_extract_path );
         archive_read_close( a );
         archive_read_free( a );
         archive_write_close( ext );
@@ -459,6 +481,7 @@ bool firmware_load( void ) {
   free( cache_dir );
   free( out_file );
   free( out_path );
+  free( final_extract_path );
   // return success
   return true;
 }
