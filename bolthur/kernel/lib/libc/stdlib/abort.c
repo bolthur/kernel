@@ -28,7 +28,7 @@
  */
 [[noreturn]] void abort( void ) {
   // disable all interrupts
-  interrupt_toggle( INTERRUPT_TOGGLE_OFF );
+  interrupt_disable();
   // loop without return
   while ( 1 ) {}
 }

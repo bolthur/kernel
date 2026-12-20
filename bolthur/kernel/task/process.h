@@ -44,8 +44,6 @@ typedef struct task_process {
   pid_t id;
   /** parent process id */
   pid_t parent;
-  /** process priority */
-  size_t priority;
   /** virtual context */
   virt_context_t* virtual_context;
   /** rpc queue */
@@ -85,13 +83,13 @@ void task_process_schedule( event_origin_t, void* );
 void task_process_cleanup( event_origin_t, void* );
 void task_process_start( void );
 pid_t task_process_generate_id( void );
-task_process_t* task_process_create( size_t, pid_t );
+task_process_t* task_process_create( pid_t );
 task_process_t* task_process_fork( const task_thread_t* );
 bool task_process_prepare_init( task_process_t* );
 uintptr_t task_process_prepare_init_arch( const task_process_t* );
 task_process_t* task_process_get_by_id( pid_t );
 void task_process_prepare_kill( task_process_t* );
-int task_process_replace( task_process_t*, uint32_t, uintptr_t, const char**, const char** );
-void task_unblock_threads( const task_process_t*, task_thread_state_t, task_state_data_t );
+int task_process_replace( task_process_t*, int32_t, uintptr_t, const char**, const char** );
+pid_t task_unblock_threads( const task_process_t*, task_thread_state_t, task_state_data_t );
 
 #endif

@@ -21,14 +21,20 @@
 #define _DWHCI_H
 
 #include "../../../../libusb.h"
-#include "../../../../libhcd.h"
 #include "../../../../libusbd.h"
 #include "response.h"
 
 //#define DWHCI_ENABLE_DEBUG 1
+#define DWHCI_ENABLE_ERROR 1
 
-#define DWHCI_MICRO_FRAME_RETRY_INVALID 0U
-#define DWHCI_MICRO_FRAME_RETRY_SPLIT 4U
+typedef enum {
+  DWHCI_MICRO_FRAME_DELAY_RETRY_INVALID = 0U,
+  DWHCI_MICRO_FRAME_DELAY_INTERRUPT_SSPLIT_CSPLIT = 2U,
+  DWHCI_MICRO_FRAME_DELAY_INTERRUPT_RETRY_SPLIT = 1U,
+  DWHCI_MICRO_FRAME_DELAY_RETRY_SPLIT = 4U,
+} dwhci_micro_frame_delay_t;
+
+#define DWHCI_CSPLIT_MAX_RETRY 4U
 
 typedef enum {
   DWHCI_CHANNEL_STATE_DATA0 = 0,
@@ -126,21 +132,64 @@ typedef struct channel_queue_entry {
   uint64_t setup_timeout;
   /** timer frequency */
   uint64_t timer_frequency;
-  /** ssplit frame number */
-  uint32_t start_frame_num;
-  /** previous csplit frame number */
-  uint32_t previous_current_frame_num;
-  /** csplit frame number */
-  uint32_t current_frame_num;
-  /** retry current state in n micro frames */
-  uint32_t retry_in_micro_frames;
   /** flag indicating to continue after interrupt */
   bool continue_after_interrupt;
+  /** struct for dwhci related variables */
+  struct
+  {
+    /** ssplit frame number */
+    uint32_t start_frame_num;
+    /** first csplit */
+    uint32_t first_csplit;
+    /** previous csplit frame number */
+    uint32_t previous_current_frame_num;
+    /** csplit frame number */
+    uint32_t current_frame_num;
+    /** csplit count */
+    uint32_t csplit_count;
+    /** initial dwhci characteristic, used when restarting split transaction */
+    uint32_t characteristic;
+    /** initial dwhci split control, used when restarting split transaction */
+    uint32_t split_control;
+    /** initial dwhci transfer data, used when restarting split transaction */
+    uint32_t transfer_data;
+    /** initial dwhci dma address, used when restarting split transaction */
+    uint32_t dma_address;
+    /** retry current state in n micro frames */
+    dwhci_micro_frame_delay_t retry_in_micro_frames;
+  } dwhci;
   /** pointer to next entry */
   struct channel_queue_entry* next;
   /** pointer to previous entry */
   struct channel_queue_entry* prev;
 } channel_queue_entry_t;
+
+/**
+ * @brief start of frame slot representation
+ */
+typedef struct {
+  /** pending flag */
+  bool pending;
+  /** arm uframe */
+  uint16_t arm_uframe;
+  /** target uframe */
+  uint16_t target_uframe;
+  /** characteristic to write */
+  uint32_t characteristic;
+  /** split control */
+  uint32_t split_control;
+  /** queue entry */
+  channel_queue_entry_t* entry;
+} start_of_frame_slot_t;
+
+/**
+ * @brief port speed enum
+ */
+typedef enum {
+  PORT_SPEED_HIGH = 0,
+  PORT_SPEED_FULL = 1,
+  PORT_SPEED_LOW = 2,
+} port_speed_t;
 
 /**
  * @brief Configuration object
@@ -157,16 +206,21 @@ typedef struct {
   } channel;
   /** queue entry list */
   channel_queue_entry_t* list;
+  /** start of frame slots */
+  start_of_frame_slot_t* sof;
+  /** port speed */
+  port_speed_t host_port_speed;
 } dwhci_configuration_t;
 
 extern int fd_iomem;
 extern void* databuffer;
 extern dwhci_configuration_t configuration;
 
+void dwhci_schedule_at_start_of_frame( uint16_t, uint16_t, uint32_t, uint32_t, channel_queue_entry_t* );
 response_t dwhci_prepare_channel( uint32_t, uint32_t, uint8_t, uint32_t, dwhci_channel_state_t, const libusb_pipe_address_t*, bool, channel_queue_entry_t* );
 response_t dwhci_allocate_channel( uint8_t* );
 response_t dwhci_free_channel( uint8_t );
-response_t dwhci_queue_add_entry( void*, size_t, dwhci_queue_status_t, channel_queue_entry_t** );
+response_t dwhci_queue_add_entry( const void*, size_t, dwhci_queue_status_t, channel_queue_entry_t** );
 void dwhci_queue_queue_entry( channel_queue_entry_t* );
 response_t dwhci_queue_remove_entry( channel_queue_entry_t*, bool );
 response_t dwhci_queue_get_active_by_channel( uint8_t, channel_queue_entry_t** );
@@ -182,11 +236,11 @@ response_t dwhci_channel_send_async_done( channel_queue_entry_t* );
 response_t dwhci_channel_send_cancel( channel_queue_entry_t* );
 response_t dwhci_channel_send_cancel_done( channel_queue_entry_t* );
 response_t dwhci_channel_async_continue( channel_queue_entry_t* );
-response_t dwhci_channel_send_async( usb_control_message_t*, size_t, const usbd_control_message_t*, uint64_t );
+response_t dwhci_channel_send_async( const usb_control_message_t*, size_t, const usbd_control_message_t*, uint64_t );
 response_t dwhci_channel_poll_async_data( channel_queue_entry_t* );
 response_t dwhci_channel_poll_async_ack( channel_queue_entry_t* );
 response_t dwhci_channel_poll_async_done( channel_queue_entry_t* );
-response_t dwhci_channel_poll_async( usb_interrupt_poll_t*, size_t, const usbd_interrupt_message_t*, pid_t );
+response_t dwhci_channel_poll_async( const usb_interrupt_poll_t*, size_t, const usbd_interrupt_message_t*, pid_t );
 response_t dwhci_get_next_entry( channel_queue_entry_t** );
 response_t dwhci_continue_next( channel_queue_entry_t* );
 response_t dwhci_next_usb_pid( dwhci_channel_state_t, uint32_t, uint8_t* );
@@ -194,6 +248,8 @@ response_t dwhci_cancel_by_device( uint32_t );
 response_t dwhci_power_on( void );
 response_t dwhci_core_flush_tx_fifo( uint32_t );
 response_t dwhci_core_flush_rx_fifo( void );
+void dwhci_enable_start_of_frame_interrupt( void );
+void dwhci_disable_start_of_frame_interrupt( void );
 response_t dwhci_init( void );
 
 #endif

@@ -185,9 +185,13 @@ __bootstrap void v7_short_startup_flush( void ) {
  * @param size size to map
  * @return mapped address
  */
-static uintptr_t map_temporary( uintptr_t start, const size_t size ) {
+static uintptr_t map_temporary( uintptr_t start, size_t size ) {
+  // determine offset and subtract start
+  uintptr_t offset = start % PAGE_SIZE;
+  start -= offset;
+  size += offset;
   // find free space to map
-  uint32_t page_amount = ( uint32_t )( size / PAGE_SIZE );
+  uint32_t page_amount = ( uint32_t )( ( size + PAGE_SIZE - 1 ) / PAGE_SIZE );
   uint32_t found_amount = 0;
   uintptr_t start_address = 0;
   bool stop = false;
@@ -200,9 +204,6 @@ static uintptr_t map_temporary( uintptr_t start, const size_t size ) {
     // return start address
     return start;
   }
-  // determine offset and subtract start
-  uintptr_t offset = start % PAGE_SIZE;
-  start -= offset;
   constexpr uint32_t table_idx_offset = SD_VIRTUAL_TABLE_INDEX( TEMPORARY_SPACE_START );
   // minimum: 1 page
   if ( 1 > page_amount ) {
@@ -217,7 +218,6 @@ static uintptr_t map_temporary( uintptr_t start, const size_t size ) {
       offset
     )
   #endif
-  // Find free area
   // Find free area
   for ( size_t tmb_idx = 0; tmb_idx < temporary_map_bitmap_size && !stop; tmb_idx++ ) {
     // skip completely used entries
@@ -252,6 +252,8 @@ static uintptr_t map_temporary( uintptr_t start, const size_t size ) {
   #if defined( PRINT_MM_VIRT )
     DEBUG_OUTPUT( "Found virtual address %#"PRIxPTR"\r\n", start_address )
   #endif
+  // cache start address
+  const uintptr_t original_start = start;
   // map amount of pages
   for ( uint32_t i = 0; i < page_amount; ++i ) {
     const uintptr_t addr = start_address + i * PAGE_SIZE;
@@ -273,10 +275,13 @@ static uintptr_t map_temporary( uintptr_t start, const size_t size ) {
     tbl->page[ page_idx ].raw = start & 0xFFFFF000;
     // set attributes
     tbl->page[ page_idx ].data.type = SD_TBL_SMALL_PAGE;
-    tbl->page[ page_idx ].data.bufferable = 0;
-    tbl->page[ page_idx ].data.cacheable = 0;
+    tbl->page[ page_idx ].data.bufferable = 1;
+    tbl->page[ page_idx ].data.cacheable = 1;
+    tbl->page[ page_idx ].data.tex = 1;
     tbl->page[ page_idx ].data.access_permission_0 = SD_MAC_APX0_PRIVILEGED_RW;
     tbl->page[ page_idx ].data.execute_never = 1;
+    // clean cache
+    cache_clean_mva( ( uintptr_t )&tbl->page[ page_idx ], sizeof( tbl->page[ page_idx ] ) );
     // mark as used
     const uintptr_t tmb_frame = ( addr - TEMPORARY_SPACE_START ) / PAGE_SIZE;
     const uint32_t tmb_index = PAGE_INDEX( tmb_frame );
@@ -291,6 +296,17 @@ static uintptr_t map_temporary( uintptr_t start, const size_t size ) {
   #if defined( PRINT_MM_VIRT )
     DEBUG_OUTPUT( "ret = %#"PRIxPTR"\r\n", start_address + offset )
   #endif
+  // check translation walk
+  uint32_t par = 0;
+  __asm__ __volatile__(
+    "mcr p15, 0, %1, c7, c8, 0\n\t" // ATS1CPR: Privileged Read Translation
+    "isb\n\t"
+    "mrc p15, 0, %0, c7, c4, 0\n\t" // Read PAR
+    : "=r"( par ) : "r"( start_address ) : "memory"
+  );
+  assert( ( par & 1 ) == 0 ); // assert no fault
+  uint64_t test_phys = par & 0xFFFFF000;
+  assert( test_phys == original_start ); // assert correct mapping
   // return address with offset
   return start_address + offset;
 }
@@ -302,11 +318,12 @@ static uintptr_t map_temporary( uintptr_t start, const size_t size ) {
  * @param addr address to unmap
  * @param size size
  */
-static void unmap_temporary( uintptr_t addr, const size_t size ) {
+static void unmap_temporary( uintptr_t addr, size_t size ) {
   // determine offset and subtract start
-  uint32_t page_amount = ( uint32_t )( size / PAGE_SIZE );
   const size_t offset = addr % PAGE_SIZE;
-  addr = addr - offset;
+  addr -= offset;
+  size += offset;
+  uint32_t page_amount = ( uint32_t )( ( size + PAGE_SIZE - 1 ) / PAGE_SIZE );
   // stop here if not initialized
   if ( true != virt_init_get() ) {
     return;
@@ -331,6 +348,8 @@ static void unmap_temporary( uintptr_t addr, const size_t size ) {
   #if defined( PRINT_MM_VIRT )
     DEBUG_OUTPUT( "end = %#"PRIxPTR"\r\n", end )
   #endif
+  // invalidate data cache
+  cache_clean_invalidate_mva( start_address, page_amount * PAGE_SIZE );
   // loop and unmap
   while ( addr < end ) {
     const uint32_t table_idx = SD_VIRTUAL_TABLE_INDEX( addr ) - table_idx_offset;
@@ -339,6 +358,8 @@ static void unmap_temporary( uintptr_t addr, const size_t size ) {
     auto const tbl = ( sd_page_table_t* )( TEMPORARY_SPACE_START + table_idx * SD_TBL_SIZE );
     // unmap
     tbl->page[ page_idx ].raw = 0;
+    // clean cache
+    cache_clean_mva( ( uintptr_t )&tbl->page[ page_idx ], sizeof( tbl->page[ page_idx ] ) );
     // mark as unused
     const uintptr_t tmb_frame = ( addr - TEMPORARY_SPACE_START ) / PAGE_SIZE;
     const uint32_t tmb_index = PAGE_INDEX( tmb_frame );
@@ -452,7 +473,7 @@ static uintptr_t get_new_table( uintptr_t table ) {
     }
     uintptr_t new_tables = ( uintptr_t )phys;
     // map temporarily
-    uintptr_t tmp = map_temporary( new_tables, PAGE_SIZE );
+    uintptr_t tmp = virt_map_temporary( new_tables, PAGE_SIZE );
     // handle error
     if ( 0 == tmp ) {
       phys_free_page( new_tables );
@@ -461,7 +482,7 @@ static uintptr_t get_new_table( uintptr_t table ) {
     // overwrite page with zero
     memset( ( void* )tmp, 0, PAGE_SIZE );
     // unmap page again
-    unmap_temporary( tmp, PAGE_SIZE );
+    virt_unmap_temporary( tmp, PAGE_SIZE );
 
     // reserve addr
     if ( ! addr ) {
@@ -524,7 +545,7 @@ uint64_t v7_short_create_table(
   // kernel context
   if ( VIRT_CONTEXT_TYPE_KERNEL == ctx->type ) {
     // get context
-    sd_context_total_t* context = ( sd_context_total_t* )map_temporary(
+    sd_context_total_t* context = ( sd_context_total_t* )virt_map_temporary(
       ( uintptr_t )ctx->context, SD_TTBR_SIZE_4G
     );
     if ( ! context ) {
@@ -546,7 +567,7 @@ uint64_t v7_short_create_table(
       uintptr_t ret = context->table[ table_idx ].raw & 0xFFFFFC00;
 
       // unmap temporary
-      unmap_temporary( ( uintptr_t )context, SD_TTBR_SIZE_4G );
+      virt_unmap_temporary( ( uintptr_t )context, SD_TTBR_SIZE_4G );
 
       // return table address
       return ret;
@@ -559,7 +580,7 @@ uint64_t v7_short_create_table(
       tbl = get_new_table( 0 );
       // handle error
       if ( 0 == tbl ) {
-        unmap_temporary( ( uintptr_t )context, SD_TTBR_SIZE_4G );
+        virt_unmap_temporary( ( uintptr_t )context, SD_TTBR_SIZE_4G );
         return 0;
       }
     }
@@ -590,7 +611,7 @@ uint64_t v7_short_create_table(
     #endif
 
     // unmap temporary
-    unmap_temporary( ( uintptr_t )context, SD_TTBR_SIZE_4G );
+    virt_unmap_temporary( ( uintptr_t )context, SD_TTBR_SIZE_4G );
 
     // return created table
     return tbl;
@@ -599,7 +620,7 @@ uint64_t v7_short_create_table(
   // user context
   if ( VIRT_CONTEXT_TYPE_USER == ctx->type ) {
     // get context
-    sd_context_half_t* context = ( sd_context_half_t* )map_temporary(
+    sd_context_half_t* context = ( sd_context_half_t* )virt_map_temporary(
       ( uintptr_t )ctx->context, SD_TTBR_SIZE_2G
     );
     // handle error
@@ -622,7 +643,7 @@ uint64_t v7_short_create_table(
       uintptr_t ret = context->table[ table_idx ].raw  & 0xFFFFFC00;
 
       // unmap temporary
-      unmap_temporary( ( uintptr_t )context, SD_TTBR_SIZE_2G );
+      virt_unmap_temporary( ( uintptr_t )context, SD_TTBR_SIZE_2G );
 
       // return table address
       return ret;
@@ -634,7 +655,7 @@ uint64_t v7_short_create_table(
       tbl = get_new_table( 0 );
       // handle error
       if ( 0 == tbl ) {
-        unmap_temporary( ( uintptr_t )context, SD_TTBR_SIZE_2G );
+        virt_unmap_temporary( ( uintptr_t )context, SD_TTBR_SIZE_2G );
         return 0;
       }
     }
@@ -662,7 +683,7 @@ uint64_t v7_short_create_table(
     #endif
 
     // unmap temporary
-    unmap_temporary( ( uintptr_t )context, SD_TTBR_SIZE_2G );
+    virt_unmap_temporary( ( uintptr_t )context, SD_TTBR_SIZE_2G );
 
     // return table address
     return tbl;
@@ -705,7 +726,7 @@ bool v7_short_map(
   #endif
 
   // map temporary
-  table = ( sd_page_table_t* )map_temporary( ( uintptr_t )table, SD_TBL_SIZE );
+  table = ( sd_page_table_t* )virt_map_temporary( ( uintptr_t )table, SD_TBL_SIZE );
   // handle error
   if ( ! table ) {
     return false;
@@ -723,7 +744,7 @@ bool v7_short_map(
 
   // ensure not already mapped
   if ( 0 != table->page[ page_idx ].raw ) {
-    unmap_temporary( ( uintptr_t )table, SD_TBL_SIZE );
+    virt_unmap_temporary( ( uintptr_t )table, SD_TBL_SIZE );
     return false;
   }
 
@@ -800,7 +821,7 @@ bool v7_short_map(
     )
   #endif
   // unmap temporary
-  unmap_temporary( ( uintptr_t )table, SD_TBL_SIZE );
+  virt_unmap_temporary( ( uintptr_t )table, SD_TBL_SIZE );
 
   const uintptr_t min = virt_get_context_min_address( ctx );
   const uintptr_t frame = ( vaddr - min ) / PAGE_SIZE;
@@ -846,7 +867,7 @@ bool v7_short_map_random(
  * @param size size to map
  * @return
  */
-uintptr_t v7_short_map_temporary( uint64_t paddr, size_t size ) {
+uintptr_t v7_short_map_temporary( const uint64_t paddr, const size_t size ) {
   return map_temporary( ( uintptr_t )paddr, size );
 }
 
@@ -928,10 +949,13 @@ uintptr_t v7_short_map_temporary_range( const uint64_t* paddr, const size_t size
     tbl->page[ page_idx ].raw = paddr[ i ] & 0xFFFFF000;
     // set attributes
     tbl->page[ page_idx ].data.type = SD_TBL_SMALL_PAGE;
-    tbl->page[ page_idx ].data.bufferable = 0;
-    tbl->page[ page_idx ].data.cacheable = 0;
+    tbl->page[ page_idx ].data.bufferable = 1;
+    tbl->page[ page_idx ].data.cacheable = 1;
+    tbl->page[ page_idx ].data.tex = 1;
     tbl->page[ page_idx ].data.access_permission_0 = SD_MAC_APX0_PRIVILEGED_RW;
     tbl->page[ page_idx ].data.execute_never = 1;
+    // clean cache
+    cache_clean_mva( ( uintptr_t )&tbl->page[ page_idx ], sizeof( tbl->page[ page_idx ] ) );
     // mark as used
     const uintptr_t tmb_frame = ( addr - TEMPORARY_SPACE_START ) / PAGE_SIZE;
     const uint32_t tmb_index = PAGE_INDEX( tmb_frame );
@@ -940,6 +964,21 @@ uintptr_t v7_short_map_temporary_range( const uint64_t* paddr, const size_t size
   }
   // flush address
   virt_flush_address( virt_current_kernel_context, start_address, page_amount * PAGE_SIZE );
+  // ensure correct mapping
+  for ( size_t i = 0; i < page_amount; ++i ) {
+    const uintptr_t addr = start_address + i * PAGE_SIZE;
+    // check translation walk
+    uint32_t par = 0;
+    __asm__ __volatile__(
+      "mcr p15, 0, %1, c7, c8, 0\n\t" // ATS1CPR: Privileged Read Translation
+      "isb\n\t"
+      "mrc p15, 0, %0, c7, c4, 0\n\t" // Read PAR
+      : "=r"( par ) : "r"( addr ) : "memory"
+    );
+    assert( ( par & 1 ) == 0 ); // assert no fault
+    uint64_t test_phys = par & 0xFFFFF000;
+    assert( test_phys == paddr[ i ] ); // assert correct mapping
+  }
   // return address
   return start_address;
 }
@@ -965,7 +1004,7 @@ bool v7_short_unmap( virt_context_t* ctx, uintptr_t vaddr, const bool free_phys 
   }
 
    // map temporary
-  table = ( sd_page_table_t* )map_temporary( ( uintptr_t )table, SD_TBL_SIZE );
+  table = ( sd_page_table_t* )virt_map_temporary( ( uintptr_t )table, SD_TBL_SIZE );
   // return error
   if ( ! table ) {
     return false;
@@ -974,7 +1013,7 @@ bool v7_short_unmap( virt_context_t* ctx, uintptr_t vaddr, const bool free_phys 
   // ensure not already mapped
   if ( 0 == table->page[ page_idx ].raw ) {
     // unmap temporary
-    unmap_temporary( ( uintptr_t )table, SD_TBL_SIZE );
+    virt_unmap_temporary( ( uintptr_t )table, SD_TBL_SIZE );
     // skip rest
     return true;
   }
@@ -995,7 +1034,7 @@ bool v7_short_unmap( virt_context_t* ctx, uintptr_t vaddr, const bool free_phys 
     phys_free_page( page );
   }
   // unmap temporary
-  unmap_temporary( ( uintptr_t )table, SD_TBL_SIZE );
+  virt_unmap_temporary( ( uintptr_t )table, SD_TBL_SIZE );
   // flush context if running
   virt_flush_address( ctx, vaddr, PAGE_SIZE );
 
@@ -1034,8 +1073,6 @@ bool v7_short_set_context( virt_context_t* ctx ) {
   ) {
     return false;
   }
-  // invalidate data cache
-  cache_invalidate_save();
   // user context handling
   if ( VIRT_CONTEXT_TYPE_USER == ctx->type ) {
     // debug output
@@ -1089,7 +1126,6 @@ bool v7_short_set_context( virt_context_t* ctx ) {
  */
 void v7_short_flush_complete( void ) {
   ttbcr_t ttbcr;
-
   // read ttbcr register
   __asm__ __volatile__(
     "mrc p15, 0, %0, c2, c0, 2"
@@ -1105,18 +1141,15 @@ void v7_short_flush_complete( void ) {
     : : "r" ( ttbcr.raw )
     : "cc"
   );
-
+  // barrier
+  barrier_data_sync();
   // invalidate entire unified tlb
-  __asm__ __volatile__( "mcr p15, 0, %0, c8, c7, 0" : : "r" ( 0 ) );
-  // invalidate entire data tlb
-  __asm__ __volatile__( "mcr p15, 0, %0, c8, c6, 0" : : "r" ( 0 ) );
-  // invalidate entire instruction tlb
-  __asm__ __volatile__( "mcr p15, 0, %0, c8, c5, 0" : : "r" ( 0 ) );
-  // invalidate instruction cache
-  cache_invalidate_instruction_cache();
+  __asm__ __volatile__( "mcr p15, 0, %0, c8, c3, 0" : : "r" ( 0 ) : "memory" );
   // data synchronization barrier
   barrier_data_sync();
   barrier_instruction_sync();
+  // invalidate branch predictor
+  cache_flush_branch_target();
 }
 
 /**
@@ -1129,7 +1162,7 @@ void v7_short_flush_address( uintptr_t addr, const size_t size ) {
   // flush specific address
   const uintptr_t end_address = addr + size;
   while ( addr < end_address ) {
-    __asm__ __volatile__( "mcr p15, 0, %0, c8, c7, 1" :: "r"( addr ) : "memory" );
+    __asm__ __volatile__( "mcr p15, 0, %0, c8, c3, 3" :: "r"( addr ) : "memory" );
     addr += PAGE_SIZE;
   }
   // invalidate branch prediction
@@ -1274,7 +1307,7 @@ virt_context_t* v7_short_create_context( virt_context_type_t type ) {
   #endif
 
   // map temporary
-  uintptr_t tmp = map_temporary( ctx, size );
+  uintptr_t tmp = virt_map_temporary( ctx, size );
   // handle error
   if ( 0 == tmp ) {
   // free stuff
@@ -1288,14 +1321,14 @@ virt_context_t* v7_short_create_context( virt_context_type_t type ) {
   // initialize with zero
   memset( ( void* )tmp, 0, size );
   // unmap temporary
-  unmap_temporary( tmp, size );
+  virt_unmap_temporary( tmp, size );
 
   // create new context structure for return
   virt_context_t* context = malloc( sizeof( *context ) );
   // handle error
   if ( ! context ) {
     // unmap temporary
-    unmap_temporary( ( uintptr_t )ctx, size );
+    virt_unmap_temporary( ( uintptr_t )ctx, size );
     // free stuff
     if ( ! virt_init_get() ) {
       free( ( void* )PHYS_2_VIRT( ctx ) );
@@ -1364,13 +1397,13 @@ bool v7_short_fork_table(
     uintptr_t phys_forked = ( uintptr_t )phys;
 
     // map both pages temporarily
-    uintptr_t page_to_fork = map_temporary( phys_to_fork, PAGE_SIZE );
+    uintptr_t page_to_fork = virt_map_temporary( phys_to_fork, PAGE_SIZE );
     if ( ! page_to_fork ) {
       return false;
     }
-    uintptr_t page_forked = map_temporary( phys_forked, PAGE_SIZE );
+    uintptr_t page_forked = virt_map_temporary( phys_forked, PAGE_SIZE );
     if ( ! page_forked ) {
-      unmap_temporary( ( uintptr_t )page_to_fork, PAGE_SIZE );
+      virt_unmap_temporary( ( uintptr_t )page_to_fork, PAGE_SIZE );
       return false;
     }
 
@@ -1388,8 +1421,8 @@ bool v7_short_fork_table(
     forked->page[ page_idx ].raw |= phys_forked & 0xFFFFF000;
 
     // unmap again
-    unmap_temporary( ( uintptr_t )page_to_fork, PAGE_SIZE );
-    unmap_temporary( ( uintptr_t )page_forked, PAGE_SIZE );
+    virt_unmap_temporary( ( uintptr_t )page_to_fork, PAGE_SIZE );
+    virt_unmap_temporary( ( uintptr_t )page_forked, PAGE_SIZE );
   }
   // return success
   return true;
@@ -1442,7 +1475,7 @@ bool v7_short_fork_global_directory(
     pmd_tbl_forked->raw |= pmd_phys_forked & 0xFFFFFC00;
 
     // map both temporarily
-    auto pmd_to_fork = ( sd_page_table_t* )map_temporary( pmd_phys_to_fork, SD_TBL_SIZE );
+    auto pmd_to_fork = ( sd_page_table_t* )virt_map_temporary( pmd_phys_to_fork, SD_TBL_SIZE );
     if ( ! pmd_to_fork ) {
       return false;
     }
@@ -1450,9 +1483,9 @@ bool v7_short_fork_global_directory(
     #if defined( PRINT_MM_VIRT )
       DEBUG_OUTPUT( "pmd_to_fork = %p\r\n", pmd_to_fork )
     #endif
-    auto const pmd_forked = ( sd_page_table_t* )map_temporary( pmd_phys_forked, SD_TBL_SIZE );
+    auto const pmd_forked = ( sd_page_table_t* )virt_map_temporary( pmd_phys_forked, SD_TBL_SIZE );
     if ( ! pmd_forked ) {
-      unmap_temporary( ( uintptr_t )pmd_to_fork, SD_TBL_SIZE );
+      virt_unmap_temporary( ( uintptr_t )pmd_to_fork, SD_TBL_SIZE );
       return false;
     }
     // debug output
@@ -1464,14 +1497,14 @@ bool v7_short_fork_global_directory(
 
     // fork middle directory
     if ( ! v7_short_fork_table( pmd_to_fork, pmd_forked, proc ) ) {
-      unmap_temporary( ( uintptr_t )pmd_to_fork, SD_TBL_SIZE );
-      unmap_temporary( ( uintptr_t )pmd_forked, SD_TBL_SIZE );
+      virt_unmap_temporary( ( uintptr_t )pmd_to_fork, SD_TBL_SIZE );
+      virt_unmap_temporary( ( uintptr_t )pmd_forked, SD_TBL_SIZE );
       return false;
     }
 
     // unmap again
-    unmap_temporary( ( uintptr_t )pmd_to_fork, SD_TBL_SIZE );
-    unmap_temporary( ( uintptr_t )pmd_forked, SD_TBL_SIZE );
+    virt_unmap_temporary( ( uintptr_t )pmd_to_fork, SD_TBL_SIZE );
+    virt_unmap_temporary( ( uintptr_t )pmd_forked, SD_TBL_SIZE );
   }
   // return success
   return true;
@@ -1494,7 +1527,7 @@ virt_context_t* v7_short_fork_context( virt_context_t* ctx, task_process_t* proc
   forked->bitmap_length = ctx->bitmap_length;
 
   // map passed context temporarily
-  uintptr_t ctx_to_fork = map_temporary(
+  uintptr_t ctx_to_fork = virt_map_temporary(
     ( uintptr_t )ctx->context, SD_TTBR_SIZE_2G );
   // handle error
   if ( 0 == ctx_to_fork ) {
@@ -1502,11 +1535,11 @@ virt_context_t* v7_short_fork_context( virt_context_t* ctx, task_process_t* proc
     return nullptr;
   }
   // map new context temporarily
-  uintptr_t ctx_forked = map_temporary(
+  uintptr_t ctx_forked = virt_map_temporary(
     ( uintptr_t )forked->context, SD_TTBR_SIZE_2G );
   // handle error
   if ( 0 == ctx_forked ) {
-    unmap_temporary( ctx_to_fork, SD_TTBR_SIZE_2G );
+    virt_unmap_temporary( ctx_to_fork, SD_TTBR_SIZE_2G );
     assert( virt_destroy_context( forked, false ) )
     return nullptr;
   }
@@ -1519,15 +1552,15 @@ virt_context_t* v7_short_fork_context( virt_context_t* ctx, task_process_t* proc
     ( sd_context_half_t* )ctx_forked,
     proc
   ) ) {
-    unmap_temporary( ctx_to_fork, SD_TTBR_SIZE_2G );
-    unmap_temporary( ctx_forked, SD_TTBR_SIZE_2G );
+    virt_unmap_temporary( ctx_to_fork, SD_TTBR_SIZE_2G );
+    virt_unmap_temporary( ctx_forked, SD_TTBR_SIZE_2G );
     assert( virt_destroy_context( forked, false ) )
     return nullptr;
   }
 
   // unmap temporary
-  unmap_temporary( ( uintptr_t )ctx_to_fork, SD_TTBR_SIZE_2G );
-  unmap_temporary( ( uintptr_t )ctx_forked, SD_TTBR_SIZE_2G );
+  virt_unmap_temporary( ( uintptr_t )ctx_to_fork, SD_TTBR_SIZE_2G );
+  virt_unmap_temporary( ( uintptr_t )ctx_forked, SD_TTBR_SIZE_2G );
 
   return forked;
 }
@@ -1574,7 +1607,7 @@ bool v7_short_destroy_global_directory( sd_context_half_t* ctx ) {
 
     // map both temporarily
     sd_page_table_t* pmd_to_destroy = ( sd_page_table_t* )
-      map_temporary( pmd_phys_to_destroy, SD_TBL_SIZE );
+      virt_map_temporary( pmd_phys_to_destroy, SD_TBL_SIZE );
     if ( ! pmd_to_destroy ) {
       return false;
     }
@@ -1583,7 +1616,7 @@ bool v7_short_destroy_global_directory( sd_context_half_t* ctx ) {
     v7_short_destroy_table( pmd_to_destroy );
 
     // unmap again
-    unmap_temporary( ( uintptr_t )pmd_to_destroy, SD_TBL_SIZE );
+    virt_unmap_temporary( ( uintptr_t )pmd_to_destroy, SD_TBL_SIZE );
     // destroy table
     get_new_table( pmd_phys_to_destroy );
     // set to invalid
@@ -1611,21 +1644,19 @@ bool v7_short_destroy_context( virt_context_t* ctx, bool unmap_only ) {
   ) {
     return false;
   }
-  // invalidate caches
-  cache_invalidate_save();
   // map temporarily
-  sd_context_half_t* ctx_mapped = ( sd_context_half_t* )map_temporary(
+  sd_context_half_t* ctx_mapped = ( sd_context_half_t* )virt_map_temporary(
     ( uintptr_t )ctx->context, SD_TTBR_SIZE_2G );
   if ( ! ctx_mapped  ) {
     return false;
   }
   // destroy global directory
   if ( ! v7_short_destroy_global_directory( ctx_mapped ) ) {
-    unmap_temporary( ( uintptr_t )ctx_mapped, SD_TTBR_SIZE_2G );
+    virt_unmap_temporary( ( uintptr_t )ctx_mapped, SD_TTBR_SIZE_2G );
     return false;
   }
   // unmap directory
-  unmap_temporary( ( uintptr_t )ctx_mapped, SD_TTBR_SIZE_2G );
+  virt_unmap_temporary( ( uintptr_t )ctx_mapped, SD_TTBR_SIZE_2G );
   // free up context
   if ( ! unmap_only ) {
     // free physical page range
@@ -1740,7 +1771,7 @@ bool v7_short_is_mapped_in_context( virt_context_t* ctx, uintptr_t addr ) {
     DEBUG_OUTPUT( "table: %p\r\n", table )
   #endif
   // map temporary
-  table = ( sd_page_table_t* )map_temporary( ( uintptr_t )table, SD_TBL_SIZE );
+  table = ( sd_page_table_t* )virt_map_temporary( ( uintptr_t )table, SD_TBL_SIZE );
   // not mapped if nullptr
   if ( ! table ) {
     return false;
@@ -1759,7 +1790,7 @@ bool v7_short_is_mapped_in_context( virt_context_t* ctx, uintptr_t addr ) {
     mapped = true;
   }
   // unmap temporary
-  unmap_temporary( ( uintptr_t )table, SD_TBL_SIZE );
+  virt_unmap_temporary( ( uintptr_t )table, SD_TBL_SIZE );
   // return flag
   return mapped;
 }
@@ -1798,7 +1829,7 @@ uint64_t v7_short_get_mapped_address_in_context(
     DEBUG_OUTPUT( "table: %p\r\n", table )
   #endif
   // map temporary
-  table = ( sd_page_table_t* )map_temporary( ( uintptr_t )table, SD_TBL_SIZE );
+  table = ( sd_page_table_t* )virt_map_temporary( ( uintptr_t )table, SD_TBL_SIZE );
   // not mapped if nullptr
   if ( ! table ) {
     return INVALID_ADDRESS;
@@ -1820,7 +1851,7 @@ uint64_t v7_short_get_mapped_address_in_context(
   // get mapped address
   phys = ( uint64_t )( table->page[ page_idx ].raw & 0xFFFFF000 );
   // unmap temporary
-  unmap_temporary( ( uintptr_t )table, SD_TBL_SIZE );
+  virt_unmap_temporary( ( uintptr_t )table, SD_TBL_SIZE );
   // return physical address
   return phys;
 }

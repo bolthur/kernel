@@ -56,15 +56,15 @@ const uint32_t task_thread_priority_weight[ 40 ] = {
 };
 
 /**
- * @fn int32_t thread_compare_id_callback(const avl_node_t*, const avl_node_t*)
+ * @fn int32_t thread_compare_id_callback(const avl_node_t*, const uint64_t)
  * @brief Helper necessary for thread manager list
  *
  * @param a node a
  * @param b node b
  * @return
  */
-static int32_t thread_compare_id_callback( const list_item_t* a, const void* b ) {
-  auto const thread = ( task_thread_t* )a->data;
+static int32_t thread_compare_id_callback( const list_item_t* a, const uint64_t b ) {
+  auto const thread = ( task_thread_t* )( ( uintptr_t )a->data );
   if ( thread->id == ( pid_t )b ) {
     return 0;
   }
@@ -81,7 +81,7 @@ static int32_t thread_compare_id_callback( const list_item_t* a, const void* b )
  */
 static void thread_destroy_callback( list_item_t* node ) {
   // get thread and context
-  auto const thread = ( task_thread_t* )node->data;
+  auto const thread = ( task_thread_t* )( ( uintptr_t )node->data );
   const task_process_t* proc = thread->process;
   virt_context_t* ctx = proc->virtual_context;
   // debug output
@@ -159,23 +159,25 @@ bool task_thread_set_current( task_thread_t* thread ) {
  * @brief Reset current thread
  */
 void task_thread_reset_current( void ) {
+  // cache thread
+  task_thread_t* thread = task_thread_current_thread;
+  // unset current thread
+  task_thread_current_thread = nullptr;
   // set state
-  if ( task_thread_current_thread ) {
-    if ( TASK_THREAD_STATE_HALT_SWITCH == task_thread_current_thread->state ) {
-      task_thread_set_state( task_thread_current_thread, TASK_THREAD_STATE_READY );
-    } else if ( TASK_THREAD_STATE_RPC_HALT_SWITCH == task_thread_current_thread->state ) {
-      task_thread_set_state( task_thread_current_thread, TASK_THREAD_STATE_RPC_QUEUED );
+  if ( thread ) {
+    if ( TASK_THREAD_STATE_HALT_SWITCH == thread->state ) {
+      task_thread_set_state( thread, TASK_THREAD_STATE_READY );
+    } else if ( TASK_THREAD_STATE_RPC_HALT_SWITCH == thread->state ) {
+      task_thread_set_state( thread, TASK_THREAD_STATE_RPC_QUEUED );
     }
     // push to tree if ready
     if (
-      TASK_THREAD_STATE_READY == task_thread_current_thread->state
-      || TASK_THREAD_STATE_RPC_QUEUED == task_thread_current_thread->state
+      TASK_THREAD_STATE_READY == thread->state
+      || TASK_THREAD_STATE_RPC_QUEUED == thread->state
     ) {
-      task_queue_enqueue( task_thread_current_thread );
+      task_queue_enqueue( thread );
     }
   }
-  // unset current thread
-  task_thread_current_thread = nullptr;
 }
 
 /**
@@ -247,7 +249,7 @@ void task_thread_kill( task_thread_t* thread, const bool schedule ) {
   #endif
   // set thread state and push thread to clean up list
   task_thread_set_state( thread, TASK_THREAD_STATE_KILL );
-  list_push_back_data( process_manager->thread_to_cleanup, thread->process );
+  list_push_back_data( process_manager->thread_to_cleanup, ( uintptr_t )thread->process );
   // trigger schedule if necessary
   if ( schedule ) {
     event_enqueue( EVENT_PROCESS );
@@ -273,7 +275,7 @@ void task_thread_cleanup(
   // loop
   while ( current ) {
     // get process from item
-    auto const thread = ( task_thread_t* )current->data;
+    auto const thread = ( task_thread_t* )( ( uintptr_t )current->data );
     // skip running
     if ( thread->state != TASK_THREAD_STATE_KILL ) {
       continue;
@@ -292,16 +294,16 @@ void task_thread_cleanup(
     current = current->next;
     // remove node from tree and cleanup
     task_process_t* process = thread->process;
-    list_remove_data( process->thread_list, thread, true );
+    list_remove_data( process->thread_list, ( uintptr_t )thread, true );
     // check if threads are empty
     if ( ! process->thread_list->first ) {
       list_item_t* match = list_lookup_data
         ( process_manager->process_to_cleanup,
-        ( void* )process->id
+        ( uint64_t )process->id
       );
       // push process to clean up list
       if ( ! match ) {
-        list_push_back_data( process_manager->process_to_cleanup, process );
+        list_push_back_data( process_manager->process_to_cleanup, ( uintptr_t )process );
       }
     }
     // remove list item
@@ -349,6 +351,8 @@ void task_thread_block(
   #if defined( PRINT_PROCESS )
     DEBUG_OUTPUT( "thread->state_backup = %d\r\n", thread->state_backup )
     DEBUG_OUTPUT( "thread->state = %d\r\n", thread->state )
+    DEBUG_OUTPUT( "%d: thread->state = %d ( %llu )\r\n",
+      thread->process->id, thread->state, thread->state_data.data_size )
   #endif
 }
 
@@ -383,18 +387,6 @@ void task_thread_unblock(
     #endif
     return;
   }
-  // validate data
-  if ( thread->state_data.data_ptr != necessary_data.data_ptr ) {
-    // debug output
-    #if defined( PRINT_PROCESS )
-      DEBUG_OUTPUT(
-        "invalid data ptr attribute %p / %p\r\n",
-        thread->state_data.data_ptr,
-        necessary_data.data_ptr
-      )
-    #endif
-    return;
-  }
   // validate data size
   if ( thread->state_data.data_size != necessary_data.data_size ) {
     // debug output
@@ -409,22 +401,19 @@ void task_thread_unblock(
   }
   // debug output
   #if defined( PRINT_PROCESS )
-    DEBUG_OUTPUT( "%d: thread->state = %d\r\n", thread->process->id, thread->state )
+    DEBUG_OUTPUT( "%d: thread->state = %d ( %llu - %llu )\r\n",
+      thread->process->id, thread->state,
+      thread->state_data.data_size, necessary_data.data_size )
   #endif
   // set back to back up again
   task_thread_set_state( thread, thread->state_backup );
-  if (
-    TASK_THREAD_STATE_READY == thread->state
-    || TASK_THREAD_STATE_RPC_QUEUED == thread->state_backup
-  ) {
-    // remove from queue
-    task_queue_dequeue_blocked( thread );
-    // prepare node and add again to schedule tree
-    task_queue_enqueue( thread );
-  }
+  // remove from queue
+  task_queue_dequeue_blocked( thread );
   // debug output
   #if defined( PRINT_PROCESS )
-    DEBUG_OUTPUT( "%d: thread->state = %d\r\n", thread->process->id, thread->state )
+    DEBUG_OUTPUT( "%d: thread->state = %d ( %llu - %llu )\r\n",
+      thread->process->id, thread->state,
+      thread->state_data.data_size, necessary_data.data_size )
   #endif
 }
 
@@ -442,10 +431,9 @@ task_thread_t* task_thread_get_blocked(
 ) {
   auto current = task_queue_get_first_blocked();
   while ( current ) {
-    auto const thread = ( task_thread_t* )current->data;
+    auto const thread = ( task_thread_t* )( ( uintptr_t )current->data );
     if (
       thread->state == necessary_thread_state
-      && thread->state_data.data_ptr == necessary_thread_data.data_ptr
       && thread->state_data.data_size == necessary_thread_data.data_size
     ) {
       return thread;
@@ -471,5 +459,6 @@ void task_thread_set_state( task_thread_t* thread, const task_thread_state_t sta
       thread->process ? thread->process->id : 0, thread->state, state,
       returnAddress )
   #endif
+  // set state
   thread->state = state;
 }

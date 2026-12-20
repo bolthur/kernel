@@ -36,7 +36,7 @@
  * @param data_info data id
  * @param response_info response info
  */
-static void check_change_done(
+[[maybe_unused]] static void check_change_done(
   [[maybe_unused]] size_t type,
   [[maybe_unused]] pid_t origin,
   const uint64_t data_info,
@@ -138,7 +138,7 @@ int main( [[maybe_unused]] int argc, [[maybe_unused]] char* argv[] ) {
   }
 
   // wait for hcd to be populated
-  vfs_wait_for_path( HCD_DEVICE_PATH );
+  vfs_wait_for_path( HCD_DEVICE_PATH, true );
 
   // query allowed rpc origin
   const pid_t allowed_rpc_origin = vfs_get_file_handler( HCD_DEVICE_PATH );
@@ -168,9 +168,9 @@ int main( [[maybe_unused]] int argc, [[maybe_unused]] char* argv[] ) {
     return -1;
   }
 
-  // wait for rpc
+  // loop endlessly and check periodically for changes
   #if defined( USBD_ENABLE_OUTPUT )
-    STARTUP_PRINT( "Wait for rpc\r\n" )
+    STARTUP_PRINT( "Looping with enumeration\r\n" )
   #endif
   while ( true ) {
     // debug output

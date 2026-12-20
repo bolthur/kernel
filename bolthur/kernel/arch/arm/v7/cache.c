@@ -20,7 +20,6 @@
 #include "../../../cache.h"
 #include "../cache.h"
 #include "../barrier.h"
-#include "../../../interrupt.h"
 
 /**
  * @brief Internal flag for cache is enabled
@@ -61,7 +60,9 @@ void cache_flush_branch_target( void ) {
   if ( ! cache_enabled ) {
     return;
   }
-  __asm__ __volatile__( "mcr p15, 0, %0, c7, c5, 6" : : "r"( 0 ) : "memory" );
+  __asm__ __volatile__( "mcr p15, 0, %0, c7, c1, 6" : : "r"( 0 ) : "memory" );
+  barrier_data_sync();
+  barrier_instruction_sync();
 }
 
 /**
@@ -70,25 +71,4 @@ void cache_flush_branch_target( void ) {
  */
 void cache_enable( void ) {
   cache_enable_stub( &cache_enabled );
-}
-
-/**
- * @fn void cache_invalidate_save(void)
- * @brief Invalidate data cache in a save way with disabled interrupts
- */
-void cache_invalidate_save( void ) {
-  // skip if not enabled
-  if ( ! cache_enabled ) {
-    return;
-  }
-  // get enabled flag
-  const int enabled = interrupt_enabled();
-  // disable interrupts for cache operation
-  interrupt_disable();
-  // clean and invalidate data cache
-  cache_clean_data();
-  // enable interrupts again if previously enabled
-  if ( enabled ) {
-    interrupt_enable();
-  }
 }

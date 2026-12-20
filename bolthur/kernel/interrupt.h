@@ -37,12 +37,6 @@ typedef enum {
   INTERRUPT_SOFTWARE
 } interrupt_type_t;
 
-typedef enum {
-  INTERRUPT_TOGGLE_AUTO,
-  INTERRUPT_TOGGLE_ON,
-  INTERRUPT_TOGGLE_OFF
-} interrupt_toggle_state_t;
-
 typedef struct interrupt_manager {
   avl_tree_t* normal_interrupt;
   avl_tree_t* fast_interrupt;
@@ -68,17 +62,18 @@ typedef struct interrupt_block {
 #define INTERRUPT_GET_BLOCK( n ) \
   ( interrupt_block_t* )( ( uint8_t* )n - offsetof( interrupt_block_t, node ) )
 
-void interrupt_toggle( interrupt_toggle_state_t );
-void interrupt_disable( void );
-void interrupt_enable( void );
+uint32_t interrupt_disable( void );
+void interrupt_restore( uint32_t );
+uint32_t interrupt_enable( void );
 bool interrupt_enabled( void );
 bool interrupt_validate_number( size_t );
 bool interrupt_validate_number_rpc( size_t );
+bool interrupt_use_fast( size_t );
 void interrupt_init( void );
 void interrupt_arch_init( void );
 void interrupt_post_init( void );
 void interrupt_platform_init( void );
-void interrupt_handle( size_t, interrupt_type_t, void*, bool );
+void interrupt_handle( size_t, interrupt_type_t, void* );
 bool interrupt_register_handler( size_t, interrupt_callback_t, task_process_t*, interrupt_type_t, bool, bool );
 bool interrupt_unregister_handler( size_t, interrupt_callback_t, const task_process_t*, interrupt_type_t, bool, bool );
 void interrupt_handle_possible( void*, bool );
@@ -87,7 +82,9 @@ void* interrupt_get_context( void* );
 
 void interrupt_clear( int8_t );
 void interrupt_mask_specific( int8_t );
+void interrupt_mask_fast( int8_t );
 void interrupt_unmask_specific( int8_t );
+void interrupt_unmask_fast( int8_t );
 void interrupt_disable_after_handling( int8_t );
 
 #endif

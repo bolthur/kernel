@@ -33,10 +33,12 @@
 #define SYSCALL_PROCESS_REPLACE 5
 #define SYSCALL_PROCESS_PARENT_BY_ID 6
 #define SYSCALL_PROCESS_EXIST 7
+#define SYSCALL_PROCESS_HALT 8
 
 #define SYSCALL_THREAD_CREATE 11
 #define SYSCALL_THREAD_EXIT 12
 #define SYSCALL_THREAD_ID 13
+#define SYSCALL_THREAD_NICE_LEVEL 14
 
 #define SYSCALL_MEMORY_ACQUIRE 21
 #define SYSCALL_MEMORY_RELEASE 22
@@ -55,10 +57,12 @@
 #define SYSCALL_RPC_END 36
 #define SYSCALL_RPC_WAIT_FOR_READY 37
 #define SYSCALL_RPC_CLEANUP 38
+#define SYSCALL_RPC_MAILBOX_SIZE 39
 
 #define SYSCALL_INTERRUPT_ACQUIRE 40
 #define SYSCALL_INTERRUPT_RELEASE 41
 #define SYSCALL_INTERRUPT_HANDLED 42
+#define SYSCALL_INTERRUPT_MASK 43
 
 #define SYSCALL_TIMER_TICK_COUNT 51
 #define SYSCALL_TIMER_FREQUENCY 52
@@ -83,10 +87,12 @@ void syscall_process_fork( void* );
 void syscall_process_replace( void* );
 void syscall_process_parent_by_id( void* );
 void syscall_process_exist( void* );
+void syscall_process_halt( void* );
 
 void syscall_thread_create( void* );
 void syscall_thread_exit( void* );
 void syscall_thread_id( void* );
+void syscall_thread_nice_level( void* );
 
 void syscall_memory_acquire( void* );
 void syscall_memory_release( void* );
@@ -100,6 +106,7 @@ void syscall_memory_translate_bus( void* );
 void syscall_interrupt_acquire( void* );
 void syscall_interrupt_release( void* );
 void syscall_interrupt_handled( void* );
+void syscall_interrupt_mask( void* );
 
 void syscall_rpc_set_handler( void* );
 void syscall_rpc_raise( void* );
@@ -109,6 +116,7 @@ void syscall_rpc_set_ready( void* );
 void syscall_rpc_end( void* );
 void syscall_rpc_wait_for_ready( void* );
 void syscall_rpc_cleanup( void* );
+void syscall_rpc_mailbox_size( void* );
 
 void syscall_timer_tick_count( void* );
 void syscall_timer_frequency( void* );

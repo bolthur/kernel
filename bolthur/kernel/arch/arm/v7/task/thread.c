@@ -21,6 +21,7 @@
 #include "../../../../lib/stdlib.h"
 #include "../../../../lib/string.h"
 #include "../../stack.h"
+#include "../../../../server.h"
 #include "../../../../mm/phys.h"
 #include "../../../../mm/virt.h"
 #include "../../../../syscall.h"
@@ -43,7 +44,7 @@
   }
 
 /**
- * @fn task_thread_t task_thread_create*(uintptr_t, task_process_t*, size_t)
+ * @fn task_thread_t task_thread_create*(uintptr_t, task_process_t*, int32_t)
  * @brief Method to create thread structure
  *
  * @param entry entry point of the thread
@@ -54,7 +55,7 @@
 task_thread_t* task_thread_create(
   uintptr_t entry,
   task_process_t* process,
-  size_t nice_level
+  int32_t nice_level
 ) {
   // debug output
   #if defined( PRINT_PROCESS )
@@ -123,19 +124,7 @@ task_thread_t* task_thread_create(
     current_context->reg.spsr |= CPSR_THUMB;
   }
   // set stack pointer
-  #if defined( PRINT_PROCESS )
-    DEBUG_OUTPUT(
-      "%#"PRIxPTR" / %#"PRIxPTR"\r\n",
-      ( uintptr_t )( stack_virtual + STACK_SIZE - sizeof( int ) ),
-      ( uintptr_t )( stack_virtual + STACK_SIZE - alignof( max_align_t ) )
-    )
-    DUMP_REGISTER(current_context);
-  #endif
-  current_context->reg.sp = stack_virtual - alignof( max_align_t );
-  #if defined( PRINT_PROCESS )
-    DEBUG_OUTPUT( "%d\r\n", alignof( max_align_t ) )
-    DUMP_REGISTER(current_context);
-  #endif
+  current_context->reg.sp = stack_virtual;
   // push back current value of fpu
   #if defined( ARM_CPU_HAS_NEON )
     __asm__ __volatile__(
@@ -212,10 +201,10 @@ task_thread_t* task_thread_create(
   thread->stack_virtual = stack_virtual;
   thread->stack_size = STACK_SIZE;
   thread->nice_level = nice_level;
-  thread->vruntime = 0;
+  thread->vruntime = task_queue_min_vruntime();
   thread->weight = task_thread_priority_weight[ thread->nice_level + 20 ];
   // push back into free list
-  if ( ! list_push_back_data( process->thread_list, thread ) ) {
+  if ( ! list_push_back_data( process->thread_list, ( uintptr_t )thread ) ) {
     task_stack_manager_remove( stack_virtual, process->thread_stack_manager );
     virt_unmap_address_range( process->virtual_context, thread->stack_virtual - thread->stack_size, thread->stack_size, true );
     free( thread->current_context );
@@ -313,7 +302,7 @@ task_thread_t* task_thread_fork(
   }
 
   // push back thread into free list
-  if ( ! list_push_back_data( thread->process->thread_list, thread ) ) {
+  if ( ! list_push_back_data( thread->process->thread_list, ( uintptr_t )thread ) ) {
     task_stack_manager_remove(
       thread->stack_virtual,
       thread->process->thread_stack_manager

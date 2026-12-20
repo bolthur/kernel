@@ -402,7 +402,7 @@ static void attach_read_device_finished_1(
   usbd_attach_context_t* attach_context = descriptor_context->context;
   // debug output
   #if defined( USBD_ENABLE_OUTPUT )
-    EARLY_STARTUP_PRINT( "async_data->original_rpc_id = %zu\r\n", async_data->original_rpc_id )
+    EARLY_STARTUP_PRINT( "async_data->original_rpc_id = %"PRIu64"\r\n", async_data->original_rpc_id )
     EARLY_STARTUP_PRINT( "dev->speed = %d\r\n", attach_context->device->speed )
   #endif
   assert( descriptor_context && attach_context );

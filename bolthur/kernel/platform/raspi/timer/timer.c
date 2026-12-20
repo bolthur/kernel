@@ -23,10 +23,13 @@
 #include "../../../io.h"
 #include "../../../timer.h"
 #include "../../../interrupt.h"
+#include "../../../lib/stdint.h"
 #if defined( PRINT_TIMER )
   #include "../../lib/inttypes.h"
   #include "../../debug/debug.h"
 #endif
+
+static uint64_t previous_timer_tick = 0;
 
 /**
  * @fn void timer_init_clock(void)
@@ -63,10 +66,11 @@ static void timer_routing( void ) {
  * @brief Helper to set timer interval
  * @param interval
  */
-static void timer_set_interval( uint32_t interval ) {
+__no_stack_protector __attribute__((always_inline))
+static inline void timer_set_interval( uint32_t interval ) {
   #if defined( BCM2709 ) || defined( BCM2710 )
     // write new interval
-    __asm__ __volatile__( "mcr p15, 0, %0, c14, c3, 0" : : "r" ( interval ) );
+    __asm__ __volatile__( "mcr p15, 0, %0, c14, c3, 0" : : "r" ( interval ) : "memory" );
     // barriers
     barrier_data_sync();
     barrier_instruction_sync();
@@ -79,9 +83,10 @@ static void timer_set_interval( uint32_t interval ) {
  * @fn void timer_start(void)
  * @brief Helper to start the timer
  */
-static void timer_control( uint32_t control ) {
+__no_stack_protector __attribute__((always_inline))
+static inline void timer_control( uint32_t control ) {
   #if defined( BCM2709 ) || defined( BCM2710 )
-    __asm__ __volatile__( "mcr p15, 0, %0, c14, c3, 1" : : "r" ( control ) );
+    __asm__ __volatile__( "mcr p15, 0, %0, c14, c3, 1" : : "r" ( control ) : "memory" );
     barrier_instruction_sync();
   #else
     #error "timer not implemented"
@@ -89,21 +94,8 @@ static void timer_control( uint32_t control ) {
 }
 
 /**
- * @fn bool timer_missed_interrupt(void)
- * @brief Helper to check if timer interrupt was missed
- * @return
- */
-bool timer_missed_interrupt( void ) {
-  const uint64_t counter = timer_get_current_tick_value();
-  const uint64_t compare = timer_get_compare_value();
-  const uint64_t interval = timer_get_interval() / 20;
-  return counter >= compare + interval;
-}
-
-/**
  * @fn void timer_clear(void*)
  * @brief Clear timer callback
- *
  * @param context
  */
 static void timer_clear( void* context ) {
@@ -112,15 +104,16 @@ static void timer_clear( void* context ) {
   #if defined( PRINT_TIMER )
     DEBUG_OUTPUT( "timer_clear()\r\n" )
   #endif
+  // handle vruntime update
+  timer_handle_vruntime( context );
+  // handle timers
+  timer_handle_callback( context );
   // set new interval
   timer_set_interval( timer_get_interval() );
+  // update previous timer
+  previous_timer_tick = timer_get_current_tick_value();
+  // re-enable the timer
   timer_control( 1 );
-  // handle timers
-  timer_handle_callback();
-  // handle vruntime update only when happening from user mode
-  if ( ! context ) {
-    timer_handle_vruntime( timer_get_interval() );
-  }
 }
 
 /**
@@ -145,20 +138,21 @@ void timer_platform_init( void ) {
   timer_set_interval( timer_get_interval() );
   // setup routing
   timer_routing();
-  // kick start the timer
+  // kickstart the timer
   timer_control( 1 );
+  // update previous timer
+  previous_timer_tick = timer_get_current_tick_value();
 }
 
 /**
  * @fn uint32_t timer_get_frequency(void)
  * @brief Helper to get timer frequency
- *
  * @return
  */
 uint32_t timer_get_frequency( void ) {
   #if defined( BCM2709 ) || defined( BCM2710 )
     uint32_t frequency;
-    __asm__ __volatile__( "mrc p15, 0, %0, c14, c0, 0" : "=r" ( frequency ) );
+    __asm__ __volatile__( "mrc p15, 0, %0, c14, c0, 0" : "=r" ( frequency ) :: "memory" );
     return frequency;
   #else
     #error "Frequency not defined"
@@ -168,9 +162,20 @@ uint32_t timer_get_frequency( void ) {
 /**
  * @fn uint32_t timer_get_interval(void)
  * @brief Helper to get timer interval
- *
  * @return
  */
 uint32_t timer_get_interval( void ) {
   return timer_get_frequency() / TIMER_INTERRUPT_FREQUENCY;
+}
+
+/**
+ * @fn uint64_t timer_get_nanoseconds(void)
+ * @brief Method to get timer nanoseconds
+ * @return
+ */
+uint64_t timer_get_nanoseconds( void ) {
+  const uint64_t freq = timer_get_frequency();
+  const uint64_t ticks = timer_get_current_tick_value();
+  const uint128_t extended_nanoseconds = ( ( uint128_t ) ticks * 1000000000 ) / freq;
+  return ( uint64_t )extended_nanoseconds;
 }

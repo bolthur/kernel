@@ -26,6 +26,7 @@
 #include "panic.h"
 #include "mm/heap.h"
 #include "rpc/generic.h"
+#include "rpc/backup.h"
 #include "interrupt.h"
 #include "debug/debug.h"
 #if defined( PRINT_INTERRUPT )
@@ -189,6 +190,14 @@ bool interrupt_unregister_handler(
   ) {
     // enable interrupt
     interrupt_unmask_specific( ( int8_t )num );
+  } else if (
+    type == INTERRUPT_FAST
+    && disable
+    && ! block->internal
+    && ! block->external
+    && ! block->post
+  ) {
+    interrupt_unmask_fast( ( int8_t )num );
   }
   return true;
 }
@@ -326,19 +335,20 @@ bool interrupt_register_handler(
   // enable interrupt if set
   if ( type == INTERRUPT_NORMAL && enable ) {
     interrupt_mask_specific( ( int8_t )num );
+  } else if ( type == INTERRUPT_FAST && enable ) {
+    interrupt_mask_fast( ( int8_t )num );
   }
   return true;
 }
 
 /**
- * @fn void interrupt_handle(size_t, interrupt_type_t, void*, bool)
+ * @fn void interrupt_handle(size_t, interrupt_type_t, void*)
  * @brief Handle interrupt
  * @param num interrupt number
  * @param type interrupt type
  * @param context interrupt context
- * @param disable disable pending interrupt
  */
-void interrupt_handle( const size_t num, const interrupt_type_t type, void* context, const bool disable ) {
+void interrupt_handle( const size_t num, const interrupt_type_t type, void* context ) {
   // handle no interrupt manager as not bound
   if ( ! interrupt_manager ) {
     return;
@@ -392,38 +402,49 @@ void interrupt_handle( const size_t num, const interrupt_type_t type, void* cont
   }
   // bound external handler
   if ( block->external ) {
+    // handle vruntime update necessary since rpc raised might be the one to
+    // switch to
+    timer_handle_vruntime( context );
     // take first thread
-    task_thread_t* thread = list_peek_front_data( block->external->thread_list );
-    // debug output
-    #if defined( PRINT_INTERRUPT )
-      DEBUG_OUTPUT( "Raising interrupt handler %zu for %d\r\n",
-        num, thread->process->id )
-    #endif
-    // try to raise rpc without data
-    const rpc_backup_t* rpc = rpc_generic_raise(
-      thread,
-      block->external,
-      num,
-      nullptr,
-      0,
-      thread,
-      false,
-      0,
-      true,
-      true,
-      false
-    );
-    // handle error by skip
-    if ( rpc ) {
-      // get origin
-      const event_origin_t origin = event_determine_origin( context );
-      // set task to switch to in case it's a different thread
-      if ( task_thread_current_thread != rpc->thread ) {
-        task_thread_try_switch_to = rpc->thread;
-      }
-      // in case we're executed from user and thread is not current thread trigger process
-      if ( EVENT_ORIGIN_USER == origin && rpc->thread != task_thread_current_thread ) {
-        event_enqueue( EVENT_PROCESS );
+    const uint64_t front_value = list_peek_front_data( block->external->thread_list );
+    if ( LIST_INVALID_DATA != front_value ) {
+      auto const thread = ( task_thread_t* )( ( uintptr_t )front_value );
+      // debug output
+      #if defined( PRINT_INTERRUPT )
+        DEBUG_OUTPUT( "Raising interrupt handler %zu for %d\r\n",
+          num, thread->process->id )
+      #endif
+      // try to raise rpc without data
+      const rpc_backup_t* rpc = rpc_generic_raise(
+        nullptr,
+        block->external,
+        num,
+        nullptr,
+        0,
+        thread,
+        false,
+        0,
+        true,
+        true,
+        false,
+        context
+      );
+      // handle error by skip
+      if ( rpc ) {
+        // get origin
+        const event_origin_t origin = event_determine_origin( context );
+        // set task to switch to in case it's a different thread
+        if ( task_thread_current_thread != rpc->thread ) {
+          task_thread_try_switch_to = rpc->thread;
+        }
+        // in case we're executed from user and thread is not current thread trigger process
+        if ( EVENT_ORIGIN_USER == origin && rpc->thread != task_thread_current_thread ) {
+          event_enqueue( EVENT_PROCESS );
+        }
+      } else {
+        #if defined( PRINT_INTERRUPT )
+          DEBUG_OUTPUT( "Unable to raise rpc for %d\r\n", thread->process->id )
+        #endif
       }
     }
   }
@@ -436,10 +457,6 @@ void interrupt_handle( const size_t num, const interrupt_type_t type, void* cont
   #if defined( PRINT_INTERRUPT )
     DEBUG_OUTPUT( "Handling of callbacks finished!\r\n" )
   #endif
-  if ( disable ) {
-    // disable interrupt to prevent it firing all along
-    interrupt_disable_after_handling( ( int8_t )num );
-  }
 }
 
 /**
@@ -453,26 +470,22 @@ void interrupt_init( void ) {
   #endif
   // arch related init part
   interrupt_arch_init();
-
   // debug output
   #if defined( PRINT_INTERRUPT )
     DEBUG_OUTPUT( "Calling platform interrupt init\r\n" )
   #endif
   // possible post init
   interrupt_platform_init();
-
   // debug output
   #if defined( PRINT_INTERRUPT )
     DEBUG_OUTPUT( "Calling post interrupt init\r\n" )
   #endif
   // possible post init
   interrupt_post_init();
-
   // debug output
   #if defined( PRINT_INTERRUPT )
     DEBUG_OUTPUT( "Setup interrupt trees\r\n" )
   #endif
-
   // initialize interrupt manager
   interrupt_manager = malloc( sizeof( *interrupt_manager ) );
   // check
@@ -484,49 +497,12 @@ void interrupt_init( void ) {
   assert( interrupt_manager->fast_interrupt );
   interrupt_manager->software_interrupt = avl_create_tree( compare_interrupt_callback, nullptr, nullptr );
   assert( interrupt_manager->software_interrupt );
-
   // debug output
   #if defined( PRINT_INTERRUPT )
     DEBUG_OUTPUT( "Toggle on interrupts\r\n" )
   #endif
   // possible post init
-  interrupt_toggle( INTERRUPT_TOGGLE_ON );
-}
-
-/**
- * @fn void interrupt_toggle(interrupt_toggle_state_t)
- * @brief Toggle interrupt on / off
- * @param state
- */
-void interrupt_toggle( const interrupt_toggle_state_t state ) {
-  // static status flag
-  static bool enabled = false;
-
-  // handle off
-  if ( INTERRUPT_TOGGLE_OFF == state ) {
-    // set flag
-    enabled = false;
-    // disable
-    interrupt_disable();
-  // handle on
-  } else if ( INTERRUPT_TOGGLE_ON == state ) {
-    // set flag
-    enabled = true;
-    // enable
-    interrupt_enable();
-  } else {
-    // toggle flag
-    enabled = !enabled;
-
-    // handle enable
-    if ( enabled ) {
-      // enable
-      interrupt_enable();
-    } else {
-      // disable interrupts
-      interrupt_disable();
-    }
-  }
+  interrupt_enable();
 }
 
 /**

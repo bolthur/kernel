@@ -17,6 +17,7 @@
  * along with bolthur/kernel.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <assert.h>
 #include <stdio.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -32,7 +33,75 @@
 
 pid_t vfs_pid = 2;
 pid_t dev_pid = 3;
-pid_t ramdisk_pid = 4;
+pid_t idle_pid = 4;
+pid_t nice_pid = 5;
+pid_t ramdisk_pid = 6;
+pid_t authentication_pid = 7;
+
+/**
+ * @fn pid_t stat_handler(const char*)
+ * @brief Stat handler helper
+ * @param file
+ * @return
+ */
+static pid_t stat_handler( const char* file ) {
+  // variables
+  vfs_stat_request_t* request = malloc( sizeof( vfs_stat_request_t ) );
+  if ( ! request ) {
+    errno = ENOMEM;
+    return -1;
+  }
+  // clear message structures
+  memset( request, 0, sizeof( vfs_stat_request_t ) );
+  // copy stuff to message
+  strncpy( request->file_path, file, PATH_MAX - 1 );
+  // raise rpc and wait for return
+  const uint64_t response_id = bolthur_rpc_raise(
+    RPC_VFS_STAT,
+    VFS_DAEMON_ID,
+    request,
+    sizeof( vfs_stat_request_t ),
+    nullptr,
+    RPC_VFS_STAT,
+    request,
+    sizeof( vfs_stat_request_t ),
+    0,
+    0,
+    nullptr,
+    false
+  );
+  // handle error
+  if ( 0 == response_id ) {
+    free( request );
+    return -1;
+  }
+  size_t data_size;
+  vfs_stat_response_t* response = bolthur_rpc_fetch_from_mailbox(
+    response_id,
+    &data_size,
+    true,
+    NULL
+  );
+  // handle error
+  if ( ! response ) {
+    free( request );
+    return -1;
+  }
+  // handle failure
+  if ( ! response->success ) {
+    free( request );
+    free( response );
+    errno = EIO;
+    return -1;
+  }
+  // cache handler
+  const pid_t handler = response->handler;
+  // free request and response
+  free( request );
+  free( response );
+  // return success
+  return handler;
+}
 
 /**
  * @fn void init_stage1(void)
@@ -117,13 +186,90 @@ void init_stage1( void ) {
 
     // handle fork
     if ( 0 == inner_forked_process ) {
-      // enable rpc
-      _syscall_rpc_set_ready( true );
       // wait for vfs to be ready
       #if defined( BOOT_ENABLE_OUTPUT )
         EARLY_STARTUP_PRINT( "waiting for vfs and dev!\r\n" )
       #endif
-      vfs_wait_for_path( ":/vfs" );
+      _syscall_rpc_wait_for_ready( VFS_DAEMON_ID );
+
+      // start /dev/idle
+      #if defined( BOOT_ENABLE_OUTPUT )
+        EARLY_STARTUP_PRINT( "Forking process for idle start!\r\n" )
+      #endif
+      inner_forked_process = _syscall_process_fork();
+      if ( errno ) {
+        #if defined( BOOT_ENABLE_OUTPUT )
+          EARLY_STARTUP_PRINT( "Unable to fork process\r\n" )
+          EARLY_STARTUP_PRINT( "%s\r\n", strerror( errno ) )
+        #endif
+        exit( -1 );
+      }
+      if ( 0 == inner_forked_process ) {
+        // get idle image
+        size_t idle_size;
+        void* idle_image = ramdisk_lookup( disk, "ramdisk/bin/server/idle", &idle_size );
+        #if defined( BOOT_ENABLE_OUTPUT )
+          EARLY_STARTUP_PRINT( "Idle image: %p!\r\n", idle_image )
+        #endif
+        if ( ! idle_image ) {
+          #if defined( BOOT_ENABLE_OUTPUT )
+            EARLY_STARTUP_PRINT( "Idle not found!\r\n" )
+          #endif
+          exit( -1 );
+        }
+        #if defined( BOOT_ENABLE_OUTPUT )
+          EARLY_STARTUP_PRINT( "Replacing fork with idle image %p!\r\n", idle_image );
+        _syscall_process_replace( idle_image, nullptr, nullptr );
+        #endif
+        if ( errno ) {
+          #if defined( BOOT_ENABLE_OUTPUT )
+            const int e = errno;
+            EARLY_STARTUP_PRINT( "Unable to replace process with image\r\n" )
+            EARLY_STARTUP_PRINT( "%s\r\n", strerror( e ) )
+          #endif
+          exit( -1 );
+        }
+      }
+
+      // start /dev/nice
+      #if defined( BOOT_ENABLE_OUTPUT )
+        EARLY_STARTUP_PRINT( "Forking process for nice start!\r\n" )
+      #endif
+      inner_forked_process = _syscall_process_fork();
+      if ( errno ) {
+        #if defined( BOOT_ENABLE_OUTPUT )
+          EARLY_STARTUP_PRINT( "Unable to fork process\r\n" )
+          EARLY_STARTUP_PRINT( "%s\r\n", strerror( errno ) )
+        #endif
+        exit( -1 );
+      }
+      if ( 0 == inner_forked_process ) {
+        // get idle image
+        size_t nice_size;
+        void* nice_image = ramdisk_lookup( disk, "ramdisk/bin/server/nice", &nice_size );
+        #if defined( BOOT_ENABLE_OUTPUT )
+          EARLY_STARTUP_PRINT( "Nice image: %p!\r\n", nice_image )
+        #endif
+        if ( ! nice_image ) {
+          #if defined( BOOT_ENABLE_OUTPUT )
+            EARLY_STARTUP_PRINT( "Nice not found!\r\n" )
+          #endif
+          exit( -1 );
+        }
+        #if defined( BOOT_ENABLE_OUTPUT )
+          EARLY_STARTUP_PRINT( "Replacing fork with nice image %p!\r\n", nice_image );
+        _syscall_process_replace( nice_image, nullptr, nullptr );
+        #endif
+        if ( errno ) {
+          #if defined( BOOT_ENABLE_OUTPUT )
+            const int e = errno;
+            EARLY_STARTUP_PRINT( "Unable to replace process with image\r\n" )
+            EARLY_STARTUP_PRINT( "%s\r\n", strerror( e ) )
+          #endif
+          exit( -1 );
+        }
+      }
+
       // start /dev/ramdisk
       void* ramdisk_image = ramdisk_lookup( disk, "ramdisk/bin/server/fs/ramdisk", nullptr );
       if ( ! ramdisk_image ) {
@@ -190,7 +336,7 @@ void init_stage1( void ) {
           EARLY_STARTUP_PRINT( "Replacing fork with authentication image %p!\r\n", authentication_image )
         #endif
         // build command
-        char* authentication_cmd[] = { "authentication", "1", "2", "3", "4", "5", nullptr, };
+        char* authentication_cmd[] = { "authentication", "1", "2", "3", "4", "5", "6", "7", nullptr, };
         // call for replace and handle error
         _syscall_process_replace( authentication_image, authentication_cmd, nullptr );
         if ( errno ) {
@@ -233,23 +379,41 @@ void init_stage1( void ) {
     exit( -1 );
   }
   // enable rpc and wait for process to be ready
+  #if defined( BOOT_ENABLE_OUTPUT )
+    EARLY_STARTUP_PRINT( "set rpc ready!\r\n" )
+  #endif
   _syscall_rpc_set_ready( true );
-  // wait for parent process to be ready
+  // wait for vfs to be ready
+  #if defined( BOOT_ENABLE_OUTPUT )
+    EARLY_STARTUP_PRINT( "wait for vfs becomes ready!\r\n" )
+  #endif
   _syscall_rpc_wait_for_ready( VFS_DAEMON_ID );
   // wait for vfs to be ready
   #if defined( BOOT_ENABLE_OUTPUT )
     EARLY_STARTUP_PRINT( "waiting for vfs!\r\n" )
   #endif
-  vfs_wait_for_path( ":/vfs" );
+  vfs_wait_for_path( ":/vfs", true );
   // enough to wait here for ramdisk and authentication, since both need dev server
   #if defined( BOOT_ENABLE_OUTPUT )
     EARLY_STARTUP_PRINT( "Waiting for authentication device\r\n" )
   #endif
-  vfs_wait_for_path( AUTHENTICATION_DEVICE );
+  vfs_wait_for_path( AUTHENTICATION_DEVICE, true );
   #if defined( BOOT_ENABLE_OUTPUT )
     EARLY_STARTUP_PRINT( "Waiting for ramdisk\r\n" )
   #endif
-  vfs_wait_for_path( "/dev/ramdisk" );
+  vfs_wait_for_path( "/dev/ramdisk", true );
+  #if defined( BOOT_ENABLE_OUTPUT )
+    EARLY_STARTUP_PRINT( "Waiting for idle\r\n" )
+  #endif
+  vfs_wait_for_path( "/dev/idle", true );
+  #if defined( BOOT_ENABLE_OUTPUT )
+    EARLY_STARTUP_PRINT( "Waiting for nice\r\n" )
+  #endif
+  vfs_wait_for_path( "/dev/nice", true );
+  assert( idle_pid == stat_handler( "/dev/idle" ) );
+  assert( ramdisk_pid == stat_handler( "/dev/ramdisk" ) );
+  assert( authentication_pid == stat_handler( "/dev/authentication" ) );
+  assert( nice_pid == stat_handler( NICE_DEVICE ) );
   // close ramdisk
   #if defined( BOOT_ENABLE_OUTPUT )
     EARLY_STARTUP_PRINT( "Closing early ramdisk\r\n" )

@@ -181,7 +181,7 @@ int dwhciroothub_process(
         case 0x80: //
           {
             constexpr uint16_t val = 1;
-            memcpy(buffer, &val, sizeof( val ) );
+            memcpy( buffer, &val, sizeof( val ) );
             reply_length = 2;
           }
           break;
@@ -189,14 +189,14 @@ int dwhciroothub_process(
         case 0x82: // endpoint
           {
             constexpr uint16_t val = 1;
-            memcpy(buffer, &val, sizeof( val ) );
+            memcpy( buffer, &val, sizeof( val ) );
             reply_length = 2;
           }
           break;
         case 0xa0: // class
           {
             constexpr uint32_t val = 1;
-            memcpy(buffer, &val, sizeof( val ) );
+            memcpy( buffer, &val, sizeof( val ) );
             reply_length = 4;
           }
           break;

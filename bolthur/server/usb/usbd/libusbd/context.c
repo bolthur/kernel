@@ -59,19 +59,22 @@ int usbd_context_attach_create(
   // clear out context
   memset( *ctx, 0, sizeof( usbd_attach_context_t ) );
   // duplicate request
-  void* req = malloc( original_request_size );
-  if ( ! req ) {
-    // free context
-    usbd_context_attach_destroy( *ctx, true );
-    // debug output
-    #if defined( USBD_ENABLE_OUTPUT )
-      EARLY_STARTUP_PRINT( "Unable to allocate space for context\r\n" )
-    #endif
-    // return error
-    return ENOMEM;
+  void* req = nullptr;
+  if ( original_request_size ) {
+    req = malloc( original_request_size );
+    if ( ! req ) {
+      // free context
+      usbd_context_attach_destroy( *ctx, true );
+      // debug output
+      #if defined( USBD_ENABLE_OUTPUT )
+        EARLY_STARTUP_PRINT( "Unable to allocate space for context\r\n" )
+      #endif
+      // return error
+      return ENOMEM;
+    }
+    // copy over request
+    memcpy( req, original_request, original_request_size );
   }
-  // copy over request
-  memcpy( req, original_request, original_request_size );
   // populate context
   ( *ctx )->data_info = data_info;
   ( *ctx )->origin = origin;

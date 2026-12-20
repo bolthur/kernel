@@ -26,12 +26,12 @@
  * @brief Debug output define
  */
 #define DEBUG_OUTPUT( ... ) \
-  { \
+  do { \
     const char* f = ( const char* )__func__; \
     if ( f ) { \
       printf( "[ %s:%4d ] ", f, __LINE__ ); \
       printf( __VA_ARGS__ ); \
     } \
-  }
+  } while ( false );
 
 #endif

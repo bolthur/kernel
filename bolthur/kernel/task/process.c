@@ -164,7 +164,7 @@ static void task_process_free( task_process_t* proc ) {
 }
 
 /**
- * @fn int32_t cleanup_process_lookup_id(const list_item_t*, const void*)
+ * @fn int32_t cleanup_process_lookup_id(const list_item_t*, const uint64_t)
  * @brief Compare id callback necessary for cleanup list
  *
  * @param a
@@ -173,9 +173,9 @@ static void task_process_free( task_process_t* proc ) {
  */
 static int32_t cleanup_process_lookup_id(
   const list_item_t* a,
-  const void* data
+  const uint64_t data
 ) {
-  const task_process_t* process = a->data;
+  auto const process = ( const task_process_t* )( ( uintptr_t )a->data );
   return process->id == ( pid_t )data ? 0 : 1;
 }
 
@@ -187,7 +187,7 @@ static int32_t cleanup_process_lookup_id(
  * @return
  */
 static void cleanup_process_delete( list_item_t* a ) {
-  task_process_t* process = a->data;
+  auto const process = ( task_process_t* )( ( uintptr_t )a->data );
   task_process_free( process );
   list_default_cleanup( a );
 }
@@ -325,14 +325,13 @@ pid_t task_process_generate_id( void ) {
 }
 
 /**
- * @fn task_process_t* task_process_create(size_t, pid_t)
+ * @fn task_process_t* task_process_create(pid_t)
  * @brief Method to create new process
  *
- * @param priority process priority
  * @param parent parent process id
  * @return
  */
-task_process_t* task_process_create( const size_t priority, const pid_t parent ) {
+task_process_t* task_process_create( const pid_t parent ) {
   // check manager
   if ( ! process_manager ) {
     return nullptr;
@@ -340,11 +339,7 @@ task_process_t* task_process_create( const size_t priority, const pid_t parent )
 
   // debug output
   #if defined( PRINT_PROCESS )
-    DEBUG_OUTPUT(
-      "task_process_create( %zu, %d ) called\r\n",
-      priority,
-      parent
-    )
+    DEBUG_OUTPUT( "task_process_create( %d ) called\r\n", parent )
   #endif
 
   // reserve space for process structure
@@ -369,7 +364,6 @@ task_process_t* task_process_create( const size_t priority, const pid_t parent )
     return nullptr;
   }
   // cache priority and parent
-  process->priority = priority;
   process->parent = parent;
   // create stack manager
   process->thread_stack_manager = task_stack_manager_create();
@@ -493,7 +487,6 @@ task_process_t* task_process_fork( const task_thread_t* thread_calling ) {
   // populate data normal data
   forked->id = task_process_generate_id();
   forked->parent = proc->id;
-  forked->priority = proc->priority;
 
   // prepare node
   avl_prepare_node( &forked->node_id, ( uint64_t )forked->id );
@@ -512,7 +505,7 @@ task_process_t* task_process_fork( const task_thread_t* thread_calling ) {
   auto current = proc->thread_list->first;
   while ( current ) {
     // get thread
-    auto const thread = ( task_thread_t* )current->data;
+    auto const thread = ( task_thread_t* )( ( uintptr_t )current->data );
     // try to fork it
     if ( ! task_thread_fork( forked, thread ) ) {
       task_process_free( forked );
@@ -542,13 +535,13 @@ void task_process_cleanup(
   // loop
   while ( current ) {
     // get process from item
-    auto const proc = ( task_process_t* )current->data;
+    auto const proc = ( task_process_t* )( ( uintptr_t )current->data );
     // check for running thread
     auto current_thread = proc->thread_list->first;
     bool skip = false;
     while ( current_thread ) {
       // get thread
-      auto const thread = ( task_thread_t* )current_thread->data;
+      auto const thread = ( task_thread_t* )( ( uintptr_t )current_thread->data );
       // check for active
       if ( thread->state != TASK_THREAD_STATE_KILL ) {
         skip = true;
@@ -672,7 +665,7 @@ bool task_process_prepare_init( task_process_t* proc ) {
   if ( ! proc->thread_list->first || ! proc->thread_list->first->data ) {
     return false;
   }
-  auto const thread = ( task_thread_t* )proc->thread_list->first->data;
+  auto const thread = ( task_thread_t* )( ( uintptr_t )proc->thread_list->first->data );
 
   // empty env for init
   char* env[] = { nullptr, };
@@ -725,7 +718,7 @@ void task_process_prepare_kill( task_process_t* proc ) {
   // loop through all threads set appropriate state for kill
   while ( current ) {
     // get thread
-    auto const thread = ( task_thread_t* )current->data;
+    auto const thread = ( task_thread_t* )( ( uintptr_t )current->data );
     // set process state
     task_thread_set_state( thread, TASK_THREAD_STATE_KILL );
     // get next thread
@@ -734,7 +727,7 @@ void task_process_prepare_kill( task_process_t* proc ) {
   // unregister possible interrupts
   interrupt_unregister_process( proc );
   // push process to clean up list
-  list_push_back_data( process_manager->process_to_cleanup, proc );
+  list_push_back_data( process_manager->process_to_cleanup, ( uintptr_t )proc );
   // trigger schedule and cleanup
   event_enqueue( EVENT_PROCESS );
   event_enqueue( EVENT_PROCESS_CLEANUP );
@@ -802,7 +795,7 @@ static int map_replace_random( const size_t size ) {
  */
 int task_process_replace(
   task_process_t* proc,
-  const uint32_t nice_level,
+  const int32_t nice_level,
   const uintptr_t elf,
   const char** argv,
   const char** env
@@ -856,7 +849,7 @@ int task_process_replace(
   memcpy_unsafe_src( image, ( void* )elf, image_size );
 
   // invalidate data cache
-  cache_invalidate_save();
+  cache_clean_invalidate_mva( ( uintptr_t )image, image_size );
   // invalidate instruction cache
   cache_invalidate_instruction_cache();
 
@@ -879,7 +872,7 @@ int task_process_replace(
   }
 
   // unset rpc stuff
-  proc->rpc_mailbox = 0;
+  proc->rpc_mailbox = nullptr;
   proc->rpc_mailbox_virt = 0;
 
   // destroy free thread list
@@ -895,6 +888,11 @@ int task_process_replace(
       DEBUG_OUTPUT( "stack manager = %p\r\n", proc->thread_stack_manager )
     #endif
     task_stack_manager_destroy( proc->thread_stack_manager );
+  }
+
+  // unset current thread in case we're replacing current thread
+  if ( replace_current_thread ) {
+    task_thread_current_thread = nullptr;
   }
 
   proc->thread_stack_manager = task_stack_manager_create();
@@ -961,29 +959,28 @@ int task_process_replace(
     #if defined( PRINT_PROCESS )
       DEBUG_OUTPUT( "Replace current thread!\r\n" )
     #endif
+    // dequeue new current thread again
+    task_queue_dequeue_specific( new_current );
     // replace current thread pointer
-    task_thread_current_thread = new_current;
-    // switch thread state to active
-    task_thread_set_state( task_thread_current_thread, TASK_THREAD_STATE_ACTIVE );
+    task_thread_set_current( new_current );
     // set context again
     virt_set_context( task_thread_current_thread->process->virtual_context );
     // flush everything
     virt_flush_complete();
-    // remove from scheduling tree
-    task_queue_dequeue_specific( new_current );
   }
   return 0;
 }
 
 /**
- * @fn void task_unblock_threads(task_process_t*, task_thread_state_t, task_state_data_t)
+ * @fn pid_t task_unblock_threads(task_process_t*, task_thread_state_t, task_state_data_t)
  * @brief Helper to unblock threads of process by thread state and data
  *
  * @param proc
  * @param necessary_thread_state
  * @param necessary_thread_data
+ * @returns id of unblocked process
  */
-void task_unblock_threads(
+pid_t task_unblock_threads(
   const task_process_t* proc,
   const task_thread_state_t necessary_thread_state,
   const task_state_data_t necessary_thread_data
@@ -991,7 +988,7 @@ void task_unblock_threads(
   auto current = task_queue_get_first_blocked();
   while ( current ) {
     // get possible to unblock
-    auto const to_unblock = ( task_thread_t* )current->data;
+    auto const to_unblock = ( task_thread_t* )( ( uintptr_t )current->data );
     // go to next
     current = current->next;
     // handle different process => skip it
@@ -1000,5 +997,9 @@ void task_unblock_threads(
     }
     // try to unblock
     task_thread_unblock( to_unblock, necessary_thread_state, necessary_thread_data );
+    // return process id
+    return to_unblock->process->id;
   }
+  // fallback return
+  return 0;
 }

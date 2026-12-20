@@ -20,11 +20,10 @@
 #include "../../../../lib/string.h"
 #include "../../../../mm/phys.h"
 #include "../../../../mm/virt.h"
-#include "../../../../arch.h"
 #include "../../../../timer.h"
 #include "../../../../task/queue.h"
 #include "../../../../task/process.h"
-#include "../../../../cache.h"
+#include "../../../../lib/assert.h"
 #if defined( PRINT_PROCESS )
   #include "../../../../debug/debug.h"
 #endif
@@ -52,6 +51,8 @@ void task_process_start( void ) {
     #endif
     return;
   }
+  // remove from tree
+  task_queue_dequeue_specific( next_thread );
   // set current running thread
   if ( ! task_thread_set_current( next_thread ) ) {
     // debug output
@@ -86,8 +87,6 @@ void task_process_start( void ) {
   #if defined( PRINT_PROCESS )
     DUMP_REGISTER( next_thread->current_context )
   #endif
-  // remove from tree
-  task_queue_dequeue_specific( next_thread );
   // jump to thread
   task_thread_switch_to( ( uintptr_t )next_thread->current_context );
 }
@@ -160,6 +159,8 @@ void task_process_schedule( [[maybe_unused]] event_origin_t origin, void* contex
     task_thread_try_switch_to = nullptr;
   }
 
+  // update vruntime
+  timer_increase_vruntime( running_thread );
   // loop while next thread is not set, or it's not ready
   while ( ! next_thread ) {
     // get next thread
@@ -171,35 +172,16 @@ void task_process_schedule( [[maybe_unused]] event_origin_t origin, void* contex
     #endif
     // reset queue if nothing found
     if ( ! next_thread ) {
-      // reset
+      // reset current with enqueue
       task_thread_reset_current();
       // get next thread after reset
       next_thread = task_queue_peek();
-      // debug output
       #if defined( PRINT_PROCESS )
+        DEBUG_OUTPUT( "current_thread = %p\r\n", running_thread )
         DEBUG_OUTPUT( "next_thread = %p\r\n", next_thread )
       #endif
-      // handle no next thread
-      if ( ! next_thread ) {
-        #if defined( PRINT_PROCESS )
-          DEBUG_OUTPUT( "No further threads to schedule to, halting\r\n" )
-        #endif
-        // wait for exception
-        arch_halt();
-        // again check for try to switch to is set
-        if (
-          task_thread_try_switch_to
-          && (
-            TASK_THREAD_STATE_READY == task_thread_try_switch_to->state
-            || TASK_THREAD_STATE_RPC_QUEUED == task_thread_try_switch_to->state
-            || TASK_THREAD_STATE_HALT_SWITCH == task_thread_try_switch_to->state
-            || TASK_THREAD_STATE_RPC_HALT_SWITCH == task_thread_try_switch_to->state
-          )
-        ) {
-          next_thread = task_thread_try_switch_to;
-          task_thread_try_switch_to = nullptr;
-        }
-      }
+      // assert next thread since there is at least the idle thread
+      assert( next_thread );
     }
   }
   // debug output
@@ -221,27 +203,22 @@ void task_process_schedule( [[maybe_unused]] event_origin_t origin, void* contex
       task_thread_set_state( running_thread, TASK_THREAD_STATE_RPC_QUEUED );
     }
   }
-  // update min vruntime by using running thread
-  task_queue_update_min_vruntime( running_thread );
-  // handle running thread not next thread
-  if ( running_thread != next_thread ) {
-    // remove next thread
-    task_queue_dequeue_specific( next_thread );
-    // enqueue thread again if ready
-    if (
-      TASK_THREAD_STATE_READY == running_thread->state
-      || TASK_THREAD_STATE_RPC_QUEUED == running_thread->state
-    ) {
-      task_queue_enqueue( running_thread );
-    }
+  // remove next thread
+  task_queue_dequeue_specific( next_thread );
+  // reset current with enqueue if different
+  if ( next_thread != running_thread ) {
+    task_thread_reset_current();
   }
   // debug output
   #if defined( PRINT_PROCESS )
-    DEBUG_OUTPUT( "running_thread = %d / %d, next_thread = %d / %d\r\n",
-      running_thread->process->id, running_thread->state, next_thread->process->id, next_thread->state )
+    if ( running_thread != next_thread ) {
+      DEBUG_OUTPUT( "running_thread = %d / %d ( %"PRIu64" ), next_thread = %d / %d ( %"PRIu64" )\r\n",
+        running_thread->process->id, running_thread->state, running_thread->vruntime,
+        next_thread->process->id, next_thread->state, next_thread->vruntime )
+    }
   #endif
   // overwrite current running thread
-  while( ! task_thread_set_current( next_thread ) ) {
+  while ( ! task_thread_set_current( next_thread ) ) {
     __asm__ __volatile__ ( "nop" ::: "cc" );
   }
 

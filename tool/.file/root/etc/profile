@@ -1,0 +1,39 @@
+# /etc/profile: system-wide .profile file for POSIX-compliant shells (dash, sh, etc.)
+
+# Set the default PATH based on whether the user is root (UID 0) or standard
+if [ "$(id -u)" -eq 0 ]; then
+    PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+else
+    PATH="/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games"
+fi
+export PATH
+
+# Set a safe default file creation mask (rw-r--r--)
+umask 022
+
+# Set a basic system-wide prompt for interactive shells
+# Use '#' for root and '$' for standard users
+if [ "$PS1" ]; then
+    if [ "$(id -u)" -eq 0 ]; then
+        PS1='# '
+    else
+        PS1='$ '
+    fi
+    export PS1
+fi
+
+# Set system-wide locale defaults if not already set
+if [ -r /etc/default/locale ]; then
+    . /etc/default/locale
+    export LANG LANGUAGE LC_ALL
+fi
+
+# Load modular drop-in scripts from /etc/profile.d/
+if [ -d /etc/profile.d ]; then
+    for i in /etc/profile.d/*.sh; do
+        if [ -r "$i" ]; then
+            . "$i"
+        fi
+    done
+    unset i
+fi

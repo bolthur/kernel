@@ -24,6 +24,7 @@
 #include "keyboard.h"
 #include "keymap.h"
 #include "rpc.h"
+#include "global.h"
 #include "../../../../libusbd.h"
 #include "../../../../../library/usb/usb.h"
 #include "../../../../../library/hid/hid.h"
@@ -138,6 +139,17 @@ int main( [[maybe_unused]] int argc, [[maybe_unused]] char* argv[] ) {
   if ( 0 != result ) {
     #if defined( KEYBOARD_ENABLE_OUTPUT )
       STARTUP_PRINT( "Unable to load keymap\r\n" )
+    #endif
+    return -1;
+  }
+
+  // set nice level
+  #if defined( KEYBOARD_ENABLE_OUTPUT )
+    STARTUP_PRINT( "Set nice level\r\n" )
+  #endif
+  if ( 0 != nice( -15 ) ) {
+    #if defined( KEYBOARD_ENABLE_OUTPUT )
+      STARTUP_PRINT( "Unable to set nice level\r\n" )
     #endif
     return -1;
   }

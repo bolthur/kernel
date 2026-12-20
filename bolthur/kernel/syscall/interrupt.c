@@ -65,10 +65,15 @@ void syscall_interrupt_acquire( void* context ) {
     num,
     nullptr,
     proc,
-    INTERRUPT_NORMAL,
+    interrupt_use_fast( num ) ? INTERRUPT_FAST : INTERRUPT_NORMAL,
     false,
     true
   ) ) {
+    // debug output
+    #if defined( PRINT_SYSCALL )
+      DEBUG_OUTPUT( "Unable to acquire interrupt\r\n" )
+    #endif
+    // return error
     syscall_populate_error( context, ( size_t )-EAGAIN );
     return;
   }
@@ -114,7 +119,7 @@ void syscall_interrupt_release( void* context ) {
     num,
     nullptr,
     proc,
-    INTERRUPT_NORMAL,
+    interrupt_use_fast( num ) ? INTERRUPT_FAST : INTERRUPT_NORMAL,
     false,
     true
   ) ) {

@@ -20,6 +20,10 @@
 #include <inttypes.h>
 #include "../../rpc.h"
 #include "../../dwhci.h"
+#if defined( DWHCI_ENABLE_DEBUG )
+  #include "../../constants.h"
+  #include "../../mmio.h"
+#endif
 
 /**
  * @fn void rpc_default_timer(size_t, pid_t, uint64_t, uint64_t)
@@ -53,7 +57,7 @@ void rpc_default_timer(
   if ( ! entry ) {
     // debug output
     #if defined( DWHCI_ENABLE_DEBUG )
-      EARLY_STARTUP_PRINT( "No timer found for %zu\r\n", response_info )
+      EARLY_STARTUP_PRINT( "No timer found for %"PRIu64"\r\n", response_info )
     #endif
     return;
   }
@@ -62,6 +66,15 @@ void rpc_default_timer(
     // debug output
     #if defined( DWHCI_ENABLE_DEBUG )
       EARLY_STARTUP_PRINT( "Interrval reached, continuing poll\r\n" )
+      EARLY_STARTUP_PRINT( "TIMEOUT: HCINT: %"PRIx32", HCINTMSK: %"PRIx32" HCTSIZ: %"PRIx32", HCCHAR: %"PRIx32", GINTSTS: %"PRIx32", GINTMASK: %"PRIx32", HAINT: %"PRIx32", HAINTMSK: %"PRIx32"\r\n",
+        mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_INT( entry->channel ) ),
+        mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_INT_MASK( entry->channel ) ),
+        mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_XFER_SIZE( entry->channel ) ),
+        mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( entry->channel ) ),
+        mmio_read( PERIPHERAL_DWHCI_CORE_INT_STAT ),
+        mmio_read( PERIPHERAL_DWHCI_CORE_INT_MASK ),
+        mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT ),
+        mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK ) )
     #endif
     // set status back to data
     entry->status = DWHCI_QUEUE_POLL_STATUS_DATA;
@@ -69,6 +82,15 @@ void rpc_default_timer(
     // debug output
     #if defined( DWHCI_ENABLE_DEBUG )
       EARLY_STARTUP_PRINT( "Timeout reached, status = %d / %d\r\n", entry->status, DWHCI_QUEUE_POLL_STATUS_DATA )
+      EARLY_STARTUP_PRINT( "TIMEOUT: HCINT: %"PRIx32", HCINTMSK: %"PRIx32" HCTSIZ: %"PRIx32", HCCHAR: %"PRIx32", GINTSTS: %"PRIx32", GINTMASK: %"PRIx32", HAINT: %"PRIx32", HAINTMSK: %"PRIx32"\r\n",
+        mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_INT( entry->channel ) ),
+        mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_INT_MASK( entry->channel ) ),
+        mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_XFER_SIZE( entry->channel ) ),
+        mmio_read( PERIPHERAL_DWHCI_HOST_CHAN_CHARACTER( entry->channel ) ),
+        mmio_read( PERIPHERAL_DWHCI_CORE_INT_STAT ),
+        mmio_read( PERIPHERAL_DWHCI_CORE_INT_MASK ),
+        mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT ),
+        mmio_read( PERIPHERAL_DWHCI_HOST_ALLCHAN_INT_MASK ) )
     #endif
     // switch status and cancel channel
     if ( DWHCI_QUEUE_POLL_STATUS_DATA == entry->status ) {
@@ -81,7 +103,7 @@ void rpc_default_timer(
   const response_t response = dwhci_channel_async_continue( entry );
   if ( HCD_RESPONSE_OK != response ) {
     // debug output
-    #if defined ( DWHCI_ENABLE_DEBUG )
+    #if defined ( DWHCI_ENABLE_ERROR )
       EARLY_STARTUP_PRINT( "Unable to start cancellation process / continue data: %d\r\n", response )
     #endif
   }

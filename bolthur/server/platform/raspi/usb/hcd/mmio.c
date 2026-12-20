@@ -20,7 +20,6 @@
 #include <sys/bolthur.h>
 #include <sys/mman.h>
 #include "mmio.h"
-#include "barrier.h"
 #include "constants.h"
 
 // initial setup of peripheral base
@@ -32,8 +31,13 @@
   #define PERIPHERAL_SIZE 0xFFFFFF
 #endif
 
-static void* mmio_start = nullptr;
+void* mmio_start = nullptr;
 
+/**
+ * @fn bool mmio_init( void )
+ * @brief MMIO init function
+ * @return
+ */
 bool mmio_init( void ) {
   // map whole mmio area
   void* tmp = mmap(
@@ -52,37 +56,4 @@ bool mmio_init( void ) {
   mmio_start = tmp;
   // return success
   return true;
-}
-
-/**
- * @fn uint32_t mmio_read(uintptr_t)
- * @brief Perform single mmio read
- *
- * @param address
- * @return
- */
-uint32_t mmio_read(const uintptr_t address ) {
-  // determine read begin and end address since address contains only an offset
-  auto volatile const read_begin = ( void* )( ( uintptr_t )mmio_start + address );
-  const uint32_t value = *( volatile uint32_t* )read_begin;
-  barrier_dmb();
-  // read word
-  return value;
-}
-
-/**
- * @fn void mmio_write(uintptr_t, uint32_t)
- * @brief Perform single mmio write
- *
- * @param address
- * @param data
- */
-void mmio_write(const uintptr_t address, const uint32_t data ) {
-  // determine write begin and end address since address contains only an offset
-  auto volatile const write_begin = ( void* )( ( uintptr_t )mmio_start + address );
-  // barrier, write and barrier
-  barrier_dmb();
-  *( volatile uint32_t* )write_begin  = data;
-  barrier_dmb();
-  barrier_isb();
 }

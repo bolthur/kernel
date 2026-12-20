@@ -22,20 +22,17 @@
 #include "../lib/string.h"
 #include "../syscall.h"
 #include "../task/process.h"
-#include "../task/stack.h"
+#include "../server.h"
 #include "../task/thread.h"
 #include "../elf.h"
-#include "../cache.h"
+#include "../task/queue.h"
 #if defined( PRINT_SYSCALL )
   #include "../debug/debug.h"
 #endif
 
-#define VFS_DAEMON_ID 2
-
 /**
  * @fn void syscall_process_id(void*)
  * @brief return process id to calling thread
- *
  * @param context context of calling thread
  */
 void syscall_process_id( void* context ) {
@@ -56,7 +53,6 @@ void syscall_process_id( void* context ) {
 /**
  * @fn void syscall_process_parent_id(void*)
  * @brief return process id to calling thread
- *
  * @param context context of calling thread
  */
 void syscall_process_parent_id( void* context ) {
@@ -77,7 +73,6 @@ void syscall_process_parent_id( void* context ) {
 /**
  * @fn void syscall_process_parent_id(void*)
  * @brief return process id to calling thread
- *
  * @param context context of calling thread
  */
 void syscall_process_parent_by_id( void* context ) {
@@ -101,7 +96,6 @@ void syscall_process_parent_by_id( void* context ) {
 /**
  * @fn void syscall_process_exist(void*)
  * @brief return true if process is existing, else false
- *
  * @param context context of calling thread
  */
 void syscall_process_exist( void* context ) {
@@ -121,7 +115,6 @@ void syscall_process_exist( void* context ) {
 /**
  * @fn void syscall_process_exit(void*)
  * @brief exit calling process
- *
  * @param context context of calling thread
  */
 void syscall_process_exit( [[maybe_unused]] void* context ) {
@@ -139,7 +132,6 @@ void syscall_process_exit( [[maybe_unused]] void* context ) {
 /**
  * @fn void syscall_process_fork(void*)
  * @brief fork calling process
- *
  * @param context context of calling thread
  *
  * @todo set vfs fork rpc call
@@ -149,10 +141,6 @@ void syscall_process_fork( void* context ) {
   #if defined( PRINT_SYSCALL )
     DEBUG_OUTPUT( "process fork called\r\n" )
   #endif
-  // invalidate cache to ensure everything is within memory and flush virtual
-  // memory
-  cache_invalidate_save();
-  virt_flush_complete();
   // fork process
   task_process_t* forked = task_process_fork( task_thread_current_thread );
   // handle error
@@ -161,7 +149,7 @@ void syscall_process_fork( void* context ) {
     return;
   }
   // try to get vfs
-  const task_process_t* vfs = task_process_get_by_id( VFS_DAEMON_ID );
+  const task_process_t* vfs = task_process_get_by_id( SERVER_VFS_DAEMON_ID );
   if ( vfs && vfs != forked && vfs->rpc_ready ) {
     /// FIXME: SETUP VFS FORK RPC CALL
   }
@@ -172,7 +160,6 @@ void syscall_process_fork( void* context ) {
 /**
  * @fn void syscall_process_replace(void*)
  * @brief replace existing executable image with new one
- *
  * @param context context of calling thread
  */
 void syscall_process_replace( void* context ) {
@@ -255,7 +242,6 @@ void syscall_process_replace( void* context ) {
 /**
  * @fn void syscall_thread_id(void*)
  * @brief return current thread id to calling thread
- *
  * @param context context of calling thread
  */
 void syscall_thread_id( void* context ) {
@@ -276,7 +262,6 @@ void syscall_thread_id( void* context ) {
 /**
  * @fn void syscall_thread_create(void*)
  * @brief create new thread
- *
  * @param context context of calling thread
  */
 void syscall_thread_create( void* context ) {
@@ -310,7 +295,6 @@ void syscall_thread_create( void* context ) {
 /**
  * @fn void syscall_thread_exit(void*)
  * @brief exit calling thread
- *
  * @param context context of calling thread
  */
 void syscall_thread_exit( [[maybe_unused]] void* context ) {
@@ -320,4 +304,67 @@ void syscall_thread_exit( [[maybe_unused]] void* context ) {
   #endif
   // kill thread and trigger scheduling
   task_thread_kill( task_thread_current_thread, true );
+}
+
+/**
+ * @fn void syscall_thread_nice_level(void*)
+ * @brief Syscall manipulate nice level
+ * @param context
+ */
+void syscall_thread_nice_level( void* context ) {
+  // handle invalid pid
+  if ( task_thread_current_thread->process->id != SERVER_NICE_DAEMON_ID ) {
+    syscall_populate_error( context, ( size_t )-ENOSYS );
+    return;
+  }
+  // get pid and thread id
+  const pid_t pid = ( pid_t )syscall_get_parameter( context, 0 );
+  const pid_t tid = ( pid_t )syscall_get_parameter( context, 1 );
+  const int32_t nice_level = ( int32_t )syscall_get_parameter( context, 2 );
+  // debug output
+  #if defined( PRINT_SYSCALL )
+    DEBUG_OUTPUT( "syscall_thread_nice_level(%d, %d, %"PRId32")\r\n",
+      pid, tid, nice_level )
+  #endif
+  // get process
+  task_process_t* proc = task_process_get_by_id( pid );
+  // handle not found
+  if ( ! proc ) {
+    syscall_populate_error( context, ( size_t )-ESRCH );
+    return;
+  }
+  // find thread by id
+  task_thread_t* thread = nullptr;
+  auto current = proc->thread_list->first;
+  while ( current ) {
+    auto const current_thread = ( task_thread_t* )( ( uintptr_t )current->data );
+    if ( current_thread->id == tid ) {
+      thread = current_thread;
+    }
+    current = current->next;
+  }
+  // handle no thread
+  if ( ! thread ) {
+    syscall_populate_error( context, ( size_t )-ESRCH );
+    return;
+  }
+  // calculate new nice level
+  const int32_t new_nice_level = thread->nice_level + nice_level;
+  // validate
+  if (
+    TASK_THREAD_MIN_NICE_LEVEL > new_nice_level
+    || TASK_THREAD_MAX_NICE_LEVEL < new_nice_level
+  ) {
+    syscall_populate_error( context, ( size_t )-EINVAL );
+    return;
+  }
+  // cache new weight
+  const uint32_t new_weight = task_thread_priority_weight[ new_nice_level + 20 ];
+  // adjust queue weight
+  task_queue_adjust_weight( thread, new_weight );
+  // set nice level and weight
+  thread->nice_level = new_nice_level;
+  thread->weight = new_weight;
+  // return success
+  syscall_populate_success( context, 0 );
 }

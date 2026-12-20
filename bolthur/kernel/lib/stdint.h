@@ -17,42 +17,11 @@
  * along with bolthur/kernel.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include <stdlib.h>
-#include <string.h>
-#include "../../firmware.h"
+#ifndef _LIB_STDINT_H
+#define _LIB_STDINT_H
 
-/**
- * @brief Firmware name
- */
-#define FIRMWARE_NAME "firmware-1.20250430"
+#include <stdint.h>
 
-/**
- * @brief Firmware url
- */
-#define FIRMWARE_URL "https://github.com/raspberrypi/firmware/archive/refs/tags/1.20250430.tar.gz"
+typedef unsigned _BitInt( 128 ) uint128_t;
 
-/**
- * @brief Function to get firmware name
- * @return
- */
-char* firmware_get_name( void ) {
-  char* name = malloc( strlen( FIRMWARE_NAME ) + 1 );
-  if ( ! name ) {
-    return nullptr;
-  }
-  strcpy( name, FIRMWARE_NAME );
-  return name;
-}
-
-/**
- * @brief Function to get firmware url
- * @return
- */
-char* firmware_get_url( void ) {
-  char* url = malloc( strlen( FIRMWARE_URL ) + 1 );
-  if ( ! url ) {
-    return nullptr;
-  }
-  strcpy( url, FIRMWARE_URL );
-  return url;
-}
+#endif

@@ -256,10 +256,10 @@ void rpc_keyboard_attach(
     if ( report->type == LIBUSB_HID_REPORT_TYPE_INPUT && ! device->key_report ) {
       // change idle state to only on key change
       #if defined( KEYBOARD_ENABLE_OUTPUT )
-        EARLY_STARTUP_PRINT( "Setting idle to 0 for %"PRIu32" / %"PRIu32" / %"PRIu8"\r\n",
+        EARLY_STARTUP_PRINT( "Setting idle to 10 for %"PRIu32" / %"PRIu32" / %"PRIu8"\r\n",
           message->device_number, message->interface_number, report->id )
       #endif
-      result = hid_set_idle( message->device_number, message->interface_number, report->id, 0);
+      result = hid_set_idle( message->device_number, message->interface_number, report->id, 10 );
       if ( 0 != result ) {
         #if defined( KEYBOARD_ENABLE_OUTPUT )
           EARLY_STARTUP_PRINT( "Unable to put hid into idle mode: %s\r\n",
@@ -273,7 +273,7 @@ void rpc_keyboard_attach(
         return;
       }
       #if defined( KEYBOARD_ENABLE_OUTPUT )
-        EARLY_STARTUP_PRINT( "Setting idle to 0 for %"PRIu32" / %"PRIu32" / %"PRIu8" done\r\n",
+        EARLY_STARTUP_PRINT( "Setting idle to 10 for %"PRIu32" / %"PRIu32" / %"PRIu8" done\r\n",
           message->device_number, message->interface_number, report->id )
       #endif
       // duplicate report

@@ -75,7 +75,6 @@ void virt_platform_post_init( void );
 virt_context_t* virt_create_context( virt_context_type_t );
 bool virt_destroy_context( virt_context_t*, bool );
 virt_context_t* virt_fork_context( virt_context_t*, task_process_t* );
-uint64_t virt_create_table( virt_context_t*, uintptr_t, uint64_t );
 
 bool virt_map_address( virt_context_t*, uintptr_t, uint64_t, virt_memory_type_t, uint32_t );
 bool virt_map_address_random( virt_context_t*, uintptr_t, virt_memory_type_t, uint32_t );

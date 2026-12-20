@@ -20,11 +20,9 @@
 #ifndef _LIBUSBD_LOCAL_H
 #define _LIBUSBD_LOCAL_H
 
-#include "../../libusbd.h"
-
 //#define USBD_ENABLE_OUTPUT 1
 
-// if debug is enabled include inttypes for printing stuff
+#include "../../libusbd.h"
 #if defined( USBD_ENABLE_OUTPUT )
   #include <inttypes.h>
 #endif

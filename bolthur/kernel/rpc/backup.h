@@ -60,15 +60,13 @@ typedef struct __aligned( 64 ) rpc_backup {
   bool is_interrupt;
   /** timer flag */
   bool is_timer;
-  /** squeezed in rpc */
-  bool squeezed_in;
   /** list item of this backup */
   list_item_t* list_item;
   /** pointer to possible next backup */
   struct rpc_backup* next;
 } rpc_backup_t;
 
-rpc_backup_t* rpc_backup_create( task_thread_t*, const task_process_t*, size_t, const void*, size_t, task_thread_t*, bool, uint64_t, bool, bool, bool );
+rpc_backup_t* rpc_backup_create( task_thread_t*, const task_process_t*, size_t, const void*, size_t, task_thread_t*, bool, uint64_t, bool, bool, bool, const void* );
 void rpc_backup_destroy( rpc_backup_t* );
 
 #endif

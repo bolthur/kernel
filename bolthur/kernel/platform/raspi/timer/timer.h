@@ -29,6 +29,4 @@
 // on other interrupt
 #define ARM_CORE0_TIMER_INTERRUPT 64
 
-uint64_t timer_get_compare_value( void );
-
 #endif

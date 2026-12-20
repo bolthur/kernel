@@ -60,6 +60,8 @@ Possible additional parameters to `--host` and `--enable-device`:
 
 * `--with-debug-symbols` enables remote debugging mode ( blocks --enable-release )
 * `--with-optimization-level=x` sets optimization from default ( 2 ) to specified one ( ignored when --enable-release is set )
+* `--with-asan` enables kasan ( currently only in kernel )
+* `--with-ubsan` enables ubsan ( currently only in kernel )
 * `--enable-output` enables kernel output ( blocks --enable-remote-debug )
 * `--enable-output-mm-phys` activate tty output of physical memory manager
 * `--enable-output-mm-virt` activate tty output of virtual memory manager

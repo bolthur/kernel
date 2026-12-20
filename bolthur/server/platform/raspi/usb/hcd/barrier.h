@@ -20,8 +20,57 @@
 #ifndef _BARRIER_H
 #define _BARRIER_H
 
-void barrier_dmb( void );
-void barrier_dsb( void );
-void barrier_isb( void );
+/**
+ * @fn void barrier_dmb(void)
+ * @brief data memory barrier
+ */
+[[maybe_unused]] __no_stack_protector __attribute__((always_inline))
+static inline void barrier_dmb( void ) {
+  #if defined( BCM2708 )
+    __asm__ __volatile__ (
+      "mcr p15, #0, %[zero], c7, c10, #5"
+      : : [ zero ] "r" ( 0 )
+      : "memory"
+    );
+  #else
+    __asm__ __volatile__ ( "dmb sy" ::: "memory" );
+  #endif
+}
+
+/**
+ * @fn void barrier_dsb(void)
+ * @brief data synchronization barrier
+ */
+[[maybe_unused]] __no_stack_protector __attribute__((always_inline))
+static inline void barrier_dsb( void ) {
+  #if defined( BCM2708 )
+    __asm__ __volatile__ (
+      "mcr p15, #0, %[zero], c7, c10, #4"
+      : : [ zero ] "r" ( 0 )
+      : "memory"
+    );
+  #else
+    __asm__ __volatile__ ( "dsb sy" ::: "memory" );
+  #endif
+}
+
+
+/**
+ * @fn void barrier_isb(void)
+ * @brief instruction synchronization barrier
+ */
+[[maybe_unused]] __no_stack_protector __attribute__((always_inline))
+static inline void barrier_isb( void ) {
+  #if defined( BCM2708 )
+    __asm__ __volatile__ (
+      "mcr p15, #0, %[zero], c7, c5, #4"
+      : : [ zero ] "r" ( 0 )
+      : "memory"
+    );
+  #else
+    __asm__ __volatile__ ( "isb" ::: "memory" );
+  #endif
+}
+
 
 #endif

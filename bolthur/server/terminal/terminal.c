@@ -42,14 +42,14 @@ framebuffer_surface_allocate_t surface_data = {
 };
 
 /**
- * @fn int32_t terminal_lookup(const list_item_t*, const void*)
+ * @fn int32_t terminal_lookup(const list_item_t*, const uint64_t)
  * @brief List lookup helper
  * @param a
  * @param data
  * @return
  */
-static int32_t terminal_lookup( const list_item_t* a, const void* data ) {
-  return strcmp( ( ( terminal_t* )a->data )->path, data );
+static int32_t terminal_lookup( const list_item_t* a, const uint64_t data ) {
+  return strcmp( ( ( terminal_t* )( ( uintptr_t )a->data ) )->path, ( char* )( ( uintptr_t )data ) );
 }
 
 /**
@@ -58,7 +58,7 @@ static int32_t terminal_lookup( const list_item_t* a, const void* data ) {
  * @param a
  */
 static void terminal_cleanup( list_item_t* a ) {
-  auto const term = ( terminal_t* )a->data;
+  auto const term = ( terminal_t* )( ( uintptr_t )a->data );
   // destroy circular buffer
   buffer_destroy( &term->buffer );
   // default cleanup
@@ -206,7 +206,7 @@ bool terminal_init( void ) {
     // init ring buffer
     buffer_init( &term->buffer, term->max_row, term->max_col );
     // push back
-    if ( ! list_push_back_data( terminal_list, term ) ) {
+    if ( ! list_push_back_data( terminal_list, ( uintptr_t )term ) ) {
       free( tty_path );
       free( term );
       free( command_add );
@@ -287,6 +287,17 @@ char* terminal_get_active( void ) {
     return nullptr;
   }
   memset( active, 0, sizeof( *active ) );
+  active->shm_id = _syscall_memory_shared_create( sizeof( console_command_active_data_t ) );
+  if ( errno ) {
+    free( active );
+    return nullptr;
+  }
+  const console_command_active_data_t* data = _syscall_memory_shared_attach(
+    active->shm_id, ( uintptr_t )NULL );
+  if ( errno ) {
+    free( active );
+    return nullptr;
+  }
   // call get active console
   const int result = ioctl(
     console_manager_fd,
@@ -299,19 +310,22 @@ char* terminal_get_active( void ) {
   );
   // handle error
   if ( 0 != result ) {
+    _syscall_memory_shared_detach( active->shm_id );
     free( active );
     return nullptr;
   }
   // allocate memory
-  char* path = malloc( sizeof( char ) * ( strlen( active->path ) + 1 ) );
+  char* path = malloc( sizeof( char ) * ( strlen( data->path ) + 1 ) );
   if ( ! path ) {
+    _syscall_memory_shared_detach( active->shm_id );
     free( active );
     return nullptr;
   }
   // clear and copy
-  memset( path, 0, sizeof( char ) * ( strlen( active->path ) + 1 ) );
-  strcpy( path, active->path );
+  memset( path, 0, sizeof( char ) * ( strlen( data->path ) + 1 ) );
+  strcpy( path, data->path );
   // free command
+  _syscall_memory_shared_detach( active->shm_id );
   free( active );
   // return path
   return path;

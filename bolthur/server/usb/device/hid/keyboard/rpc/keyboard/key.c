@@ -19,54 +19,11 @@
 
 #include <sys/bolthur.h>
 #include <inttypes.h>
-#include <errno.h>
-#include <sys/ioctl.h>
-#include "../../global.h"
 #include "../../keymap.h"
 #include "../../rpc.h"
 #include "../../keyboard.h"
-#include "../../../../../../libconsole.h"
+#include "../../console.h"
 #include "../../../../../../libusbd.h"
-#include "../../../../../../../library/util/min.h"
-
-/**
- * @fn void console_complete(size_t, pid_t, uint64_t, uint64_t)
- * @brief Console transfer complete command
- * @param type
- * @param origin
- * @param data_info
- * @param response_info
- */
-static void console_complete(
-  [[maybe_unused]] size_t type,
-  const pid_t origin,
-  const uint64_t data_info,
-  const uint64_t response_info
-) {
-  // get async data and destroy it directly
-  bolthur_async_data_t* async_data = bolthur_rpc_pop_async( RPC_VFS_IOCTL, response_info );
-  bolthur_rpc_destroy_async( async_data );
-  // validate origin
-  if ( ! bolthur_rpc_validate_origin( origin, data_info ) ) {
-    _syscall_rpc_cleanup();
-    return;
-  }
-  // handle no data
-  if ( ! data_info ) {
-    _syscall_rpc_cleanup();
-    return;
-  }
-  // get data from mailbox
-  size_t data_size;
-  vfs_ioctl_perform_response_t* response = bolthur_rpc_fetch_from_mailbox( data_info, &data_size, true, nullptr );
-  if ( ! response ) {
-    _syscall_rpc_cleanup();
-    return;
-  }
-  // free response and cleanup
-  free( response );
-  _syscall_rpc_cleanup();
-}
 
 /**
  * @fn void rpc_keyboard_key(size_t, pid_t, uint64_t, uint64_t)
@@ -165,13 +122,13 @@ void rpc_keyboard_key(
   // copy over buffer
   memcpy( dev->buffer, message->buffer, KEYBOARD_REPORT_SIZE );
   // iterate through reports
-  for (size_t i = 0; i < dev->key_report->field_count; i++) {
+  for ( size_t i = 0; i < dev->key_report->field_count; i++ ) {
     // get current field
     libusb_hid_parser_fields_t* field = &dev->key_report->fields[ i ];
     // handle variable
-    if (field->attribute.variable) {
+    if ( field->attribute.variable ) {
       // set value depending on minimum
-      if (field->logical_minimum < 0) {
+      if ( field->logical_minimum < 0 ) {
         field->value.i32 = keyboard_bit_get_signed(
           dev->buffer, field->offset, field->size );
       } else {
@@ -268,202 +225,34 @@ void rpc_keyboard_key(
   if ( dev->key_field[ 8 ] ) {
     // get first value
     const int32_t val = keyboard_bit_get_value( dev->key_field[ 8 ], 0 );
+    const size_t max_key = KEYBOARD_MAX_KEYS > dev->key_field[ 8 ]->count
+      ? dev->key_field[ 8 ]->count : KEYBOARD_MAX_KEYS;
     // handle no error
     if ( val != LIBUSB_HID_USAGE_PAGE_KEYBOARD_ERROR_ROLL_OVER ) {
-      // reset key count
-      dev->key_count = 0;
-      // iterate over max possible keys
-      for (
-        size_t i = 0;
-        i < KEYBOARD_MAX_KEYS && i < dev->key_field[ 8 ]->count;
-        i++
-      ) {
+      // iterate over max possible keys and detect key down
+      for ( size_t i = 0; i < max_key; i++ ) {
         // extract whether key is down or not
-        dev->max_key_down[ i ] = ( uint16_t )keyboard_bit_get_value(
-          dev->key_field[ 8 ], i );
-        // check if key is down
-        if ( dev->max_key_down[ i ] + ( uint16_t )dev->key_field[ 8 ]->usage.keyboard != 0 ) {
-          // increment key count
-          dev->key_count++;
+        const uint16_t key_value = ( uint16_t )keyboard_bit_get_value( dev->key_field[ 8 ], i );
+        // set to key value
+        dev->current_key_down[ i ] = key_value;
+        // handle invalid or already down detected
+        if ( 0 != key_value && ! keyboard_contains_key( dev->previous_key_down, key_value, max_key ) ) {
+          keyboard_key_down( dev, key_value, origin, data_info );
         }
       }
-      // debug output
-      #if defined( KEYBOARD_ENABLE_OUTPUT )
-        for ( size_t i = 0; i < dev->key_count; i++ ) {
-          EARLY_STARTUP_PRINT( "key: %"PRIu16"\r\n", dev->max_key_down[ i ] );
+      // iterate over max possible keys and detect key up
+      for ( size_t i = 0; i < max_key; i++ ) {
+        // get key from previous key down
+        const uint16_t key_value = dev->previous_key_down[ i ];
+        // handle invalid or still down
+        if ( 0 != key_value && ! keyboard_contains_key( dev->current_key_down, key_value, max_key ) ) {
+          keyboard_key_up( dev, key_value );
         }
-      #endif
-    }
-  }
-  keymap_t* keymap = dev->keymap;
-  char tmp_buffer[10];
-  size_t input_length = sizeof( char ) * 10;
-  char* input_buffer = malloc( input_length );
-  // handle allocation issue
-  if ( ! input_buffer ) {
-    free( response );
-    _syscall_rpc_cleanup();
-    return;
-  }
-  memset( input_buffer, 0, input_length );
-  // loop through keys and translate them to characters
-  for ( size_t i = 0; i < dev->key_count; i++ ) {
-    // translate key code
-    uint16_t key;
-    if ( 0 != keymap_translate( dev->max_key_down[ i ], dev, &key ) ) {
-      continue;
-    }
-    // debug print physical key and key code
-    #if defined ( KEYBOARD_ENABLE_OUTPUT )
-      EARLY_STARTUP_PRINT( "key: %02"PRIx16" / %02"PRIx16" / %c\r\n",
-        dev->max_key_down[ i ], key, (uint8_t)key );
-    #endif
-    bool set_led = false;
-    switch ( key ) {
-      case KEYMAP_SPECIAL_KEY_CAPS_LOCK:
-        keymap->caps_lock = !keymap->caps_lock;
-        if ( dev->led.caps_lock ) {
-          dev->led_field[ 1 ]->value._bool = keymap->caps_lock;
-        }
-        set_led = true;
-        break;
-      case KEYMAP_SPECIAL_KEY_NUM_LOCK:
-        keymap->num_lock = !keymap->num_lock;
-        if ( dev->led.num_lock ) {
-          dev->led_field[ 0 ]->value._bool = keymap->num_lock;
-        }
-        set_led = true;
-        break;
-      case KEYMAP_SPECIAL_KEY_SCROLL_LOCK:
-        keymap->scroll_lock = !keymap->scroll_lock;
-        if ( dev->led.scroll_lock ) {
-          dev->led_field[ 2 ]->value._bool = keymap->scroll_lock;
-        }
-        set_led = true;
-        break;
-      default:
-        // clear buffer and translate to string
-        memset( tmp_buffer, 0, sizeof( tmp_buffer ) );
-        if ( 0 != keymap_to_string( key, dev, tmp_buffer ) ) {
-          continue;
-        }
-    }
-    // handle set led
-    if ( set_led ) {
-      // set led
-      [[maybe_unused]] const int result = keyboard_set_led( dev, &(const libusb_keyboard_led_t){
-        .num_lock = dev->led.num_lock ? dev->led_field[ 0 ]->value._bool : false,
-        .caps_lock = dev->led.caps_lock ? dev->led_field[ 1 ]->value._bool : false,
-        .scroll_lock = dev->led.scroll_lock ? dev->led_field[ 2 ]->value._bool : false,
-        .compose = dev->led.compose ? dev->led_field[ 3 ]->value._bool : false,
-        .kana = dev->led.kana ? dev->led_field[ 4 ]->value._bool : false,
-        .power = dev->led.power ? dev->led_field[ 5 ]->value._bool : false,
-        .shift = dev->led.shift ? dev->led_field[ 6 ]->value._bool : false,
-        .mute = dev->led.mute ? dev->led_field[ 7 ]->value._bool : false,
-      });
-      // check result
-      #if defined( KEYBOARD_ENABLE_OUTPUT )
-        if ( 0 != result ) {
-          EARLY_STARTUP_PRINT( "Unable to set led: %s\r\n", strerror( result ) );
-        }
-      #endif
-      // skip rest
-      continue;
-    }
-    // calculate new length
-    const size_t tmp_length = ( strlen( input_buffer ) + strlen( tmp_buffer ) + 1 ) * sizeof( char );
-    // handle length exceed
-    if ( tmp_length > input_length ) {
-      // set new length
-      input_length = tmp_length;
-      // allocate new buffer
-      char* new_input_buffer = realloc( input_buffer, input_length );
-      // handle error
-      if ( ! new_input_buffer ) {
-        continue;
       }
-      // overwrite input
-      input_buffer = new_input_buffer;
     }
-    // concatenate buffers
-    strcat( input_buffer, tmp_buffer );
   }
-  // handle input buffer
-  if ( strlen( input_buffer ) ) {
-    // allocate input command
-    console_command_input_t* input_command = malloc( sizeof( *input_command ) );
-    if ( ! input_command ) {
-      // cleanup everything and return
-      free( response );
-      free( input_buffer );
-      _syscall_rpc_cleanup();
-      return;
-    }
-    // clear out input commend
-    memset( input_command, 0, sizeof( *input_command ) );
-    // copy over
-    strncpy(
-      input_command->input,
-      input_buffer,
-      size_min( strlen( input_buffer ) + 1, CONSOLE_MAX_INPUT_SEQUENCE - 1 )
-    );
-    #if defined( KEYBOARD_ENABLE_OUTPUT )
-      EARLY_STARTUP_PRINT( "input_buffer = %s\r\n", input_buffer )
-    #endif
-    // raise input request async
-    // calculate rpc request size
-    constexpr size_t rpc_request_size = sizeof( vfs_ioctl_perform_request_t )
-      + sizeof( *input_command );
-    // allocate rpc structures
-    vfs_ioctl_perform_request_t* rpc_request = malloc( rpc_request_size );
-    if ( ! rpc_request ) {
-      free( input_command );
-      free( response );
-      free( input_buffer );
-      _syscall_rpc_cleanup();
-      return;
-    }
-    // clear rpc structures
-    memset( rpc_request, 0, rpc_request_size );
-    // populate structure
-    rpc_request->handle = console_fd;
-    rpc_request->command = CONSOLE_INPUT;
-    rpc_request->type = IOCTL_RDWR;
-    // copy over data
-    memcpy( rpc_request->container, input_command, sizeof( *input_command ) );
-    // raise rpc and wait for return
-    const uint64_t response_id = bolthur_rpc_raise(
-      RPC_VFS_IOCTL,
-      VFS_DAEMON_ID,
-      rpc_request,
-      rpc_request_size,
-      console_complete,
-      RPC_VFS_IOCTL,
-      rpc_request,
-      rpc_request_size,
-      origin,
-      data_info,
-      nullptr,
-      false
-    );
-    // handle response issue
-    if ( ! response_id ) {
-      // debug output
-      #if defined( KEYBOARD_ENABLE_OUTPUT )
-        EARLY_STARTUP_PRINT( "Pushing input to console failed\r\n" )
-      #endif
-      free( rpc_request );
-      free( input_command );
-      free( response );
-      free( input_buffer );
-      _syscall_rpc_cleanup();
-      return;
-    }
-    free( rpc_request );
-    free( input_command );
-  }
-  // cleanup everything and return
-  free( input_buffer );
+  // copy over current key down as previous down
+  memcpy( dev->previous_key_down, dev->current_key_down, KEYBOARD_MAX_KEYS * sizeof( uint16_t ) );
   free( response );
   _syscall_rpc_cleanup();
 }

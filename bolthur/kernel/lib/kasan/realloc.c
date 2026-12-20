@@ -59,7 +59,7 @@ __no_sanitize void* kasan_realloc_hook( void* ptr, const size_t alignment, const
     auto const kasan_heap_header = ( kasan_heap_header_t* )ptr;
     kasan_heap_header->aligned_size = aligned_size;
     // unpoison and poison
-    kasan_unpoison_shadow( ( uintptr_t )ptr + KASAN_HEAP_HEAD_REDZONE_SIZE, size );
+    kasan_unpoison_shadow( ( uintptr_t )ptr + KASAN_HEAP_HEAD_REDZONE_SIZE, size, false );
     kasan_poison_shadow( ( uintptr_t )ptr, KASAN_HEAP_HEAD_REDZONE_SIZE, ASAN_SHADOW_HEAP_HEAD_REDZONE_MAGIC, false );
     kasan_poison_shadow(( uintptr_t )ptr + KASAN_HEAP_HEAD_REDZONE_SIZE + aligned_size, KASAN_HEAP_TAIL_REDZONE_SIZE, ASAN_SHADOW_HEAP_TAIL_REDZONE_MAGIC, false );
     return ( void* )( ( uintptr_t )ptr + KASAN_HEAP_HEAD_REDZONE_SIZE );
@@ -79,14 +79,14 @@ __no_sanitize void* kasan_realloc_hook( void* ptr, const size_t alignment, const
   auto const new_header = ( kasan_heap_header_t* )ptr;
   // handle in place extended
   if ( new_header == old_header ) {
-    kasan_unpoison_shadow( ( uintptr_t )new_ptr + KASAN_HEAP_HEAD_REDZONE_SIZE, old_header->aligned_size );
-    kasan_unpoison_shadow( ( uintptr_t )new_ptr + KASAN_HEAP_HEAD_REDZONE_SIZE, aligned_size );
+    kasan_unpoison_shadow( ( uintptr_t )new_ptr + KASAN_HEAP_HEAD_REDZONE_SIZE, old_header->aligned_size, false );
+    kasan_unpoison_shadow( ( uintptr_t )new_ptr + KASAN_HEAP_HEAD_REDZONE_SIZE, aligned_size, false );
     kasan_poison_shadow( ( uintptr_t )new_ptr, KASAN_HEAP_HEAD_REDZONE_SIZE, ASAN_SHADOW_HEAP_HEAD_REDZONE_MAGIC, false );
     kasan_poison_shadow( ( uintptr_t )new_ptr + KASAN_HEAP_HEAD_REDZONE_SIZE + aligned_size, KASAN_HEAP_TAIL_REDZONE_SIZE, ASAN_SHADOW_HEAP_TAIL_REDZONE_MAGIC, false );
   // handle reallocated differently
   } else {
     kasan_poison_shadow( ( uintptr_t )ptr, old_header->aligned_size, ASAN_SHADOW_HEAP_FREE_MAGIC, false );
-    kasan_unpoison_shadow( ( uintptr_t )new_ptr + KASAN_HEAP_HEAD_REDZONE_SIZE, aligned_size );
+    kasan_unpoison_shadow( ( uintptr_t )new_ptr + KASAN_HEAP_HEAD_REDZONE_SIZE, aligned_size, false );
     kasan_poison_shadow( ( uintptr_t )new_ptr, KASAN_HEAP_HEAD_REDZONE_SIZE, ASAN_SHADOW_HEAP_HEAD_REDZONE_MAGIC, false );
     kasan_poison_shadow( ( uintptr_t )new_ptr + KASAN_HEAP_HEAD_REDZONE_SIZE + aligned_size, KASAN_HEAP_TAIL_REDZONE_SIZE, ASAN_SHADOW_HEAP_TAIL_REDZONE_MAGIC, false );
   }

@@ -38,6 +38,7 @@ char* application = nullptr;
 char* server = nullptr;
 char* image_path = nullptr;
 char* image_type = nullptr;
+char* firmware_path = nullptr;
 
 /**
  * @brief Wrapper to cleanup path globals
@@ -76,6 +77,9 @@ static void cleanup_arguments( void ) {
   if ( image_type ) {
     free( image_type );
   }
+  if ( firmware_path ) {
+    free( firmware_path );
+  }
 }
 
 /**
@@ -112,6 +116,12 @@ static bool duplicate_arguments( char** argv ) {
   image_type = strdup( argv[ 6 ] );
   if ( ! image_type ) {
     fprintf( stderr, "Could not allocate memory for image_type" );
+    return false;
+  }
+  // firmware path
+  firmware_path = path_join( root_path, "config", "ini", image_type, "firmware.ini" );
+  if ( ! firmware_path ) {
+    fprintf( stderr, "Could not join path for firmware information" );
     return false;
   }
   // build paths

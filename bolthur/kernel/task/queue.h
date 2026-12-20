@@ -32,10 +32,13 @@ typedef struct {
   uint32_t thread_count;
   /** min vruntime */
   uint64_t min_vruntime;
+  /** total weight */
+  uint64_t total_weight;
 } queue_manager_t;
 
 bool task_queue_init( void );
 void task_queue_destroy( void );
+void task_queue_adjust_weight( task_thread_t*, uint32_t );
 task_thread_t* task_queue_dequeue( void );
 task_thread_t* task_queue_peek( void );
 void task_queue_dequeue_specific( task_thread_t* );
@@ -44,5 +47,6 @@ void task_queue_enqueue_blocked( task_thread_t* );
 void task_queue_dequeue_blocked( task_thread_t* );
 list_item_t* task_queue_get_first_blocked( void );
 void task_queue_update_min_vruntime( task_thread_t* );
+uint64_t task_queue_min_vruntime( void );
 
 #endif

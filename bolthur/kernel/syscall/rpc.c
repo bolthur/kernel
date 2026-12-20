@@ -20,10 +20,9 @@
 #include <errno.h>
 #include <sys/types.h>
 #include "../lib/stdlib.h"
-#include "../lib/string.h"
 #include "../syscall.h"
 #include "../debug/debug.h"
-#include "../rpc/data.h"
+#include "../rpc/backup.h"
 #include "../rpc/generic.h"
 #include "../task/process.h"
 #include "../task/queue.h"
@@ -36,7 +35,6 @@
 /**
  * @fn void syscall_rpc_set_handler(void*)
  * @brief System call to set rpc handler
- *
  * @param context
  */
 void syscall_rpc_set_handler( void* context ) {
@@ -85,7 +83,7 @@ void syscall_rpc_wait_for_call( void* context ) {
     syscall_populate_error( context, ( size_t )-EAGAIN );
     return;
   }
-  // set state
+  // block thread
   task_thread_set_state( task_thread_current_thread, TASK_THREAD_STATE_RPC_WAIT_FOR_CALL );
   // insert in wait queue
   task_queue_enqueue_blocked( task_thread_current_thread );
@@ -120,6 +118,11 @@ void syscall_rpc_set_ready( void* context ) {
       task_thread_current_thread->process->rpc_ready ? 1 : 0
     )
   #endif
+  // don't unblock if not ready
+  if ( ! ready ) {
+    syscall_populate_success( context, 0 );
+    return;
+  }
   // unblock parent which might wait for process to be rpc ready!
   const task_process_t* parent = task_process_get_by_id( process->parent );
   if ( parent ) {
@@ -131,6 +134,20 @@ void syscall_rpc_set_ready( void* context ) {
       TASK_THREAD_STATE_RPC_WAIT_FOR_READY,
       ( task_state_data_t ){ .data_size = ( size_t )process->id }
     );
+  }
+  // unblock child which might wait for process to be rpc ready!
+  auto current = task_queue_get_first_blocked();
+  while ( current ) {
+    auto const t = ( task_thread_t* )( ( uintptr_t )current->data );
+    auto const next = current->next;
+    if ( t->process->parent == process->id ) {
+      task_unblock_threads(
+        t->process,
+        TASK_THREAD_STATE_RPC_WAIT_FOR_READY,
+        ( task_state_data_t ){ .data_size = ( size_t )process->id }
+      );
+    }
+    current = next;
   }
   // return success
   syscall_populate_success( context, 0 );
@@ -207,11 +224,14 @@ void syscall_rpc_wait_for_ready( void* context ) {
     return;
   }
   // handle not parent
-  if ( target->parent != task_thread_current_thread->process->id ) {
+  if (
+    target->parent != task_thread_current_thread->process->id
+    && target->id != task_thread_current_thread->process->parent
+  ) {
     // debug output
     #if defined( PRINT_SYSCALL )
       DEBUG_OUTPUT(
-        "target with id %d is not a child of current process!\r\n",
+        "target with id %d is not a child of current process or vice versa!\r\n",
         target->id
       )
     #endif
@@ -265,9 +285,19 @@ void syscall_rpc_cleanup( void* context ) {
     }
   #endif
   // cleanup if active
-  if ( active ) {
+  if ( active && ! active->is_interrupt && ! active->is_timer ) {
     rpc_generic_destroy_source_info( rpc_generic_source_info( active->data_id ) );
   }
   // populate dummy success
   syscall_populate_success( context, 0 );
+}
+
+/**
+ * @fn void syscall_rpc_mailbox_size(void*)
+ * @brief Syscall to get rpc mailbox size
+ * @param context
+ */
+void syscall_rpc_mailbox_size( void* context ) {
+  // return mailbox size
+  syscall_populate_success( context, MAILBOX_SIZE );
 }

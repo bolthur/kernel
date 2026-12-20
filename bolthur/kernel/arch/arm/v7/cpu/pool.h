@@ -22,9 +22,13 @@
 
 #include "../cpu.h"
 
-typedef struct cpu_pool
-{
+/**
+ * @brief CPU pool entry
+ */
+typedef struct cpu_pool {
+  /** actual context */
   cpu_register_context_t context;
+  /** pointer to next */
   struct cpu_pool* next;
 } cpu_pool_t;
 

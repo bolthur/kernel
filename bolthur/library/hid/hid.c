@@ -41,7 +41,7 @@ int hid_init( void ) {
   }
   // debug output
   #if defined( LIBHID_ENABLE_DEBUG )
-    STARTUP_PRINT( "Opening %s\r\n", USBD_DEVICE_PATH )
+    EARLY_STARTUP_PRINT( "Opening %s\r\n", USBD_DEVICE_PATH )
   #endif
   // open handle
   fd_hid = open( HID_DEVICE_PATH, O_RDWR );
@@ -63,7 +63,7 @@ int hid_register_handler( const libusb_hid_usage_page_desktop_t type ) {
   const pid_t pid = getpid();
   // debug message
   #if defined( LIBHID_ENABLE_DEBUG )
-    STARTUP_PRINT( "Registering pid %d for type %d\r\n", pid, type )
+    EARLY_STARTUP_PRINT( "Registering pid %d for type %d\r\n", pid, type )
   #endif
   // allocate device
   hid_register_device_handler_t* request = malloc( sizeof( *request ) );
@@ -71,7 +71,7 @@ int hid_register_handler( const libusb_hid_usage_page_desktop_t type ) {
   if ( ! request ) {
     // debug output
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "Unable to allocate request\r\n" )
+      EARLY_STARTUP_PRINT( "Unable to allocate request\r\n" )
     #endif
     // return nomem
     return ENOMEM;
@@ -96,7 +96,7 @@ int hid_register_handler( const libusb_hid_usage_page_desktop_t type ) {
     // debug output
     #if defined( LIBHID_ENABLE_ERROR )
       const int e = errno;
-      STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
+      EARLY_STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
     #endif
     // free request
     free( request );
@@ -122,7 +122,7 @@ int hid_get_driver( uint32_t device_number, uint32_t* device_driver ) {
   }
   // debug message
   #if defined( LIBHID_ENABLE_DEBUG )
-    STARTUP_PRINT( "Get driver for %"PRIu32"\r\n", device_number )
+    EARLY_STARTUP_PRINT( "Get driver for %"PRIu32"\r\n", device_number )
   #endif
   // allocate device
   hid_get_driver_t* request = malloc( sizeof( *request ) );
@@ -130,7 +130,7 @@ int hid_get_driver( uint32_t device_number, uint32_t* device_driver ) {
   if ( ! request ) {
     // debug output
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "Unable to allocate request\r\n" )
+      EARLY_STARTUP_PRINT( "Unable to allocate request\r\n" )
     #endif
     // return nomem
     return ENOMEM;
@@ -154,7 +154,7 @@ int hid_get_driver( uint32_t device_number, uint32_t* device_driver ) {
     // debug output
     #if defined( LIBHID_ENABLE_ERROR )
       const int e = errno;
-      STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
+      EARLY_STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
     #endif
     // free request
     free( request );
@@ -185,7 +185,7 @@ int hid_get_application(
   }
   // debug message
   #if defined( LIBHID_ENABLE_DEBUG )
-    STARTUP_PRINT( "Get application from %"PRIu32"\r\n", device_number )
+    EARLY_STARTUP_PRINT( "Get application from %"PRIu32"\r\n", device_number )
   #endif
   // allocate device
   hid_get_application_t* request = malloc( sizeof( *request ) );
@@ -193,7 +193,7 @@ int hid_get_application(
   if ( ! request ) {
     // debug output
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "Unable to allocate request\r\n" )
+      EARLY_STARTUP_PRINT( "Unable to allocate request\r\n" )
     #endif
     // return nomem
     return ENOMEM;
@@ -217,7 +217,7 @@ int hid_get_application(
     // debug output
     #if defined( LIBHID_ENABLE_ERROR )
       const int e = errno;
-      STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
+      EARLY_STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
     #endif
     // free request
     free( request );
@@ -238,14 +238,14 @@ int hid_get_application(
  * @param report_count
  * @return
  */
-int hid_get_report_count( uint32_t device_number, uint8_t* report_count ) {
+int hid_get_report_count( const uint32_t device_number, uint8_t* report_count ) {
   // validate parameters
   if ( ! report_count ) {
     return EINVAL;
   }
   // debug message
   #if defined( LIBHID_ENABLE_DEBUG )
-    STARTUP_PRINT( "Get report count from %"PRIu32"\r\n", device_number )
+    EARLY_STARTUP_PRINT( "Get report count from %"PRIu32"\r\n", device_number )
   #endif
   // allocate device
   hid_get_report_count_t* request = malloc( sizeof( *request ) );
@@ -253,7 +253,7 @@ int hid_get_report_count( uint32_t device_number, uint8_t* report_count ) {
   if ( ! request ) {
     // debug output
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "Unable to allocate request\r\n" )
+      EARLY_STARTUP_PRINT( "Unable to allocate request\r\n" )
     #endif
     // return nomem
     return ENOMEM;
@@ -277,7 +277,7 @@ int hid_get_report_count( uint32_t device_number, uint8_t* report_count ) {
     // debug output
     #if defined( LIBHID_ENABLE_ERROR )
       const int e = errno;
-      STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
+      EARLY_STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
     #endif
     // free request
     free( request );
@@ -303,12 +303,12 @@ void hid_destroy_report( libusb_hid_parser_report_t* report ) {
   }
   // some debug output
   #if defined( LIBHID_ENABLE_DEBUG )
-    STARTUP_PRINT( "Freeing report\r\n" )
+    EARLY_STARTUP_PRINT( "Freeing report\r\n" )
   #endif
   // free allocated resources
   for ( size_t i = 0; i < report->fields_length; i++ ) {
     // field for access
-    auto field = report->fields[ i ];
+    auto const field = report->fields[ i ];
     // skip variables or when no ptr is set
     if (
       field.attribute.variable
@@ -318,7 +318,7 @@ void hid_destroy_report( libusb_hid_parser_report_t* report ) {
     }
     // some debug output
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "Freeing %p\r\n", field.value.ptr )
+      EARLY_STARTUP_PRINT( "Freeing %p\r\n", field.value.ptr )
     #endif
     // free allocated pointer
     free( field.value.ptr );
@@ -351,7 +351,7 @@ int hid_get_report(
     const int e = errno;
     // debug output
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "Unable to acquire shared memory!\r\n" )
+      EARLY_STARTUP_PRINT( "Unable to acquire shared memory!\r\n" )
     #endif
     // return error
     return e;
@@ -364,7 +364,7 @@ int hid_get_report(
     const int e = errno;
     // debug output
     #if defined( LIBUSB_ENABLE_DEBUG )
-      STARTUP_PRINT( "Unable to attach shared memory!\r\n" )
+      EARLY_STARTUP_PRINT( "Unable to attach shared memory!\r\n" )
     #endif
     // return error
     return e;
@@ -373,7 +373,7 @@ int hid_get_report(
   hid_get_report_t* request = malloc( sizeof( *request ) );
   if ( ! request ) {
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "Unable to allocate request\r\n" )
+      EARLY_STARTUP_PRINT( "Unable to allocate request\r\n" )
     #endif
     // detach shared memory
     _syscall_memory_shared_detach( shm_id );
@@ -401,7 +401,7 @@ int hid_get_report(
     // debug output
     #if defined( LIBHID_ENABLE_ERROR )
       const int e = errno;
-      STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
+      EARLY_STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
     #endif
     // detach shared memory
     _syscall_memory_shared_detach( shm_id );
@@ -412,7 +412,7 @@ int hid_get_report(
   // pointer to result
   auto const parser = ( libusb_hid_parser_report_t* )shm_addr;
   #if defined( LIBHID_ENABLE_DEBUG )
-    STARTUP_PRINT( "Field length = %zu, field count = %zu\r\n", parser->fields_length, parser->field_count )
+    EARLY_STARTUP_PRINT( "Field length = %zu, field count = %zu\r\n", parser->fields_length, parser->field_count )
   #endif
   // calculate result size
   const size_t result_size = sizeof( libusb_hid_parser_report_t ) + parser->fields_length * sizeof( libusb_hid_parser_fields_t );
@@ -420,7 +420,7 @@ int hid_get_report(
   *result = malloc( result_size );
   if ( ! *result ) {
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "Unable to allocate report fields\r\n" )
+      EARLY_STARTUP_PRINT( "Unable to allocate report fields\r\n" )
     #endif
     // detach shared memory
     _syscall_memory_shared_detach( shm_id );
@@ -431,42 +431,52 @@ int hid_get_report(
   // copy over content
   memcpy( *result, parser, result_size );
   #if defined( LIBHID_ENABLE_DEBUG )
-    STARTUP_PRINT( "Field length = %zu, field count = %"PRIu8"\r\n", (*result)->fields_length, (*result)->field_count )
+    EARLY_STARTUP_PRINT( "Field length = %zu, field count = %"PRIu8"\r\n", ( *result )->fields_length, ( *result )->field_count )
   #endif
   // copy over ptr stuff
-  for ( size_t i = 0; i < (*result)->fields_length; i++ ) {
+  for ( size_t i = 0; i < ( *result )->fields_length; i++ ) {
     // overwrite ptr
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "(*result)->fields[ %zu ].value.ptr = %"PRIxPTR"\r\n", i, ( uintptr_t )(*result)->fields[ i ].value.ptr )
-      STARTUP_PRINT( "parser->fields[ %zu ].value.ptr = %"PRIxPTR"\r\n", i, ( uintptr_t )parser->fields[ i ].value.ptr )
+      EARLY_STARTUP_PRINT( "( *result )->fields[ %zu ].value.ptr = %"PRIxPTR"\r\n", i, ( uintptr_t )( *result )->fields[ i ].value.ptr )
+      EARLY_STARTUP_PRINT( "parser->fields[ %zu ].value.ptr = %"PRIxPTR"\r\n", i, ( uintptr_t )parser->fields[ i ].value.ptr )
     #endif
     // skip variables or when no ptr is set
     if (
-      (*result)->fields[ i ].attribute.variable
-      || ! (*result)->fields[ i ].value.ptr
+      ( *result )->fields[ i ].attribute.variable
+      || ! ( *result )->fields[ i ].value.ptr
     ) {
       continue;
     }
     // cache ptr
-    const uint8_t* ptr = (*result)->fields[ i ].value.ptr;
-    const size_t ptr_size = ( size_t )( (*result)->fields[ i ].size * (*result)->fields[ i ].count / 8 );
+    const uint8_t* ptr = ( *result )->fields[ i ].value.ptr;
+    const size_t ptr_size = ( size_t )( ( *result )->fields[ i ].size * ( *result )->fields[ i ].count / 8 );
+    #if defined( LIBHID_ENABLE_DEBUG )
+      EARLY_STARTUP_PRINT( "ptr = %p, ptr_size = %zu\r\n", ( void* )ptr_size, ptr_size )
+    #endif
+    // handle invalid pointer size
+    if ( ! ptr_size ) {
+      // unset pointer
+      ( *result )->fields[ i ].value.ptr = nullptr;
+      // skip rest
+      continue;
+    }
     void* new_ptr = malloc( ptr_size );
     // handle allocation error
     if ( ! new_ptr ) {
       #if defined( LIBHID_ENABLE_DEBUG )
-        STARTUP_PRINT( "Unable to allocate report fields\r\n" )
+        EARLY_STARTUP_PRINT( "Unable to allocate report fields\r\n" )
       #endif
       // free up allocated stuff
       for ( size_t inner = 0; inner < i; inner++ ) {
         // skip variables or no ptr
         if (
-          (*result)->fields[ inner ].attribute.variable
-          || ! (*result)->fields[ inner ].value.ptr
+          ( *result )->fields[ inner ].attribute.variable
+          || ! ( *result )->fields[ inner ].value.ptr
         ) {
           continue;
         }
         // free space
-        free( (*result)->fields[ inner ].value.ptr );
+        free( ( *result )->fields[ inner ].value.ptr );
       }
       // detach shared memory
       _syscall_memory_shared_detach( shm_id );
@@ -478,11 +488,11 @@ int hid_get_report(
     memcpy( new_ptr, ( void* )( ( uintptr_t )ptr + ( uintptr_t )shm_addr), ptr_size );
     // overwrite ptr
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "(*result)->fields[ %zu ].value.ptr = %"PRIxPTR", %zu\r\n", i, ( uintptr_t )(*result)->fields[ i ].value.ptr, ptr_size )
+      EARLY_STARTUP_PRINT( "( *result )->fields[ %zu ].value.ptr = %"PRIxPTR", %zu\r\n", i, ( uintptr_t )( *result )->fields[ i ].value.ptr, ptr_size )
     #endif
-    (*result)->fields[ i ].value.ptr = new_ptr;
+    ( *result )->fields[ i ].value.ptr = new_ptr;
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "(*result)->fields[ %zu ].value.ptr = %"PRIxPTR", %zu\r\n", i, ( uintptr_t )(*result)->fields[ i ].value.ptr, ptr_size )
+      EARLY_STARTUP_PRINT( "( *result )->fields[ %zu ].value.ptr = %"PRIxPTR", %zu\r\n", i, ( uintptr_t )( *result )->fields[ i ].value.ptr, ptr_size )
     #endif
   }
   // detach shared memory
@@ -502,6 +512,8 @@ int hid_get_report(
  * @param buffer buffer to send
  * @param buffer_size buffer size
  * @return
+ *
+ * @todo transform to async ioctl
  */
 int hid_set_report( const uint32_t device_number, const uint8_t report_type, const uint8_t report_id, void* buffer, const size_t buffer_size) {
   // validate parameter
@@ -515,7 +527,7 @@ int hid_set_report( const uint32_t device_number, const uint8_t report_type, con
     const int e = errno;
     // debug output
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "Unable to acquire shared memory!\r\n" )
+      EARLY_STARTUP_PRINT( "Unable to acquire shared memory!\r\n" )
     #endif
     // return error
     return e;
@@ -528,7 +540,7 @@ int hid_set_report( const uint32_t device_number, const uint8_t report_type, con
     const int e = errno;
     // debug output
     #if defined( LIBUSB_ENABLE_DEBUG )
-      STARTUP_PRINT( "Unable to attach shared memory!\r\n" )
+      EARLY_STARTUP_PRINT( "Unable to attach shared memory!\r\n" )
     #endif
     // return error
     return e;
@@ -537,7 +549,7 @@ int hid_set_report( const uint32_t device_number, const uint8_t report_type, con
   hid_set_report_t* request = malloc( sizeof( *request ) );
   if ( ! request ) {
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "Unable to allocate request\r\n" )
+      EARLY_STARTUP_PRINT( "Unable to allocate request\r\n" )
     #endif
     // detach shared memory
     _syscall_memory_shared_detach( shm_id );
@@ -568,7 +580,7 @@ int hid_set_report( const uint32_t device_number, const uint8_t report_type, con
     // debug output
     #if defined( LIBHID_ENABLE_ERROR )
       const int e = errno;
-      STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
+      EARLY_STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
     #endif
     // detach shared memory
     _syscall_memory_shared_detach( shm_id );
@@ -598,7 +610,7 @@ int hid_set_idle( const uint32_t device_number, const uint32_t interface_number,
   hid_set_idle_t* request = malloc( sizeof( *request ) );
   if ( ! request ) {
     #if defined( LIBHID_ENABLE_DEBUG )
-      STARTUP_PRINT( "Unable to allocate request\r\n" )
+      EARLY_STARTUP_PRINT( "Unable to allocate request\r\n" )
     #endif
     // return enomem
     return ENOMEM;
@@ -625,7 +637,7 @@ int hid_set_idle( const uint32_t device_number, const uint32_t interface_number,
     // debug output
     #if defined( LIBHID_ENABLE_ERROR )
       const int e = errno;
-      STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
+      EARLY_STARTUP_PRINT( "e = %d, errno = %s\r\n", e, strerror( e ) );
     #endif
     // free request
     free( request );

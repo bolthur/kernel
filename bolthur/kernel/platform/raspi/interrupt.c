@@ -26,6 +26,7 @@
 #include "../../lib/inttypes.h"
 #include "../../debug/debug.h"
 #include "interrupt.h"
+#include "../../lib/assert.h"
 #include "timer/timer.h"
 
 /**
@@ -53,6 +54,16 @@ __no_stack_protector bool interrupt_validate_number( const size_t num ) {
     | ( 1ULL << IRQ_SPI ) | ( 1ULL << IRQ_PCM ) | ( 1ULL << IRQ_UART );
   // return bit set
   return ( bitmap & ( 1ULL << num ) ) != 0;
+}
+
+/**
+ * @fn bool interrupt_use_fast(size_t)
+ * @brief Helper to check if fast interrupt shall be used
+ * @param num
+ * @return
+ */
+__no_stack_protector bool interrupt_use_fast( const size_t num ) {
+  return IRQ_USB == num;
 }
 
 /**
@@ -106,7 +117,6 @@ void interrupt_clear( const int8_t num ) {
 /**
  * @fn void interrupt_enable_specific(int8_t)
  * @brief Enable specific interrupt
- *
  * @param num interrupt number to enable
  */
 void interrupt_mask_specific( const int8_t num ) {
@@ -120,9 +130,19 @@ void interrupt_mask_specific( const int8_t num ) {
 }
 
 /**
+ * @fn void interrupt_mask_fast(int8_t)
+ * @brief Mask fast interrupt
+ * @param num interrupt number to enable
+ */
+void interrupt_mask_fast( const int8_t num ) {
+  assert( interrupt_use_fast( ( size_t )num ) );
+  io_out32( peripheral_base_get( PERIPHERAL_GPIO ) + INTERRUPT_FIQ_CONTROL,
+    ( uint32_t )( num & 0x7F ) | 1 << 7 );
+}
+
+/**
  * @fn void interrupt_disable_specific(int8_t)
  * @brief Disable specific interrupt
- *
  * @param num interrupt number to disable
  */
 __no_stack_protector void interrupt_unmask_specific( const int8_t num ) {
@@ -136,6 +156,16 @@ __no_stack_protector void interrupt_unmask_specific( const int8_t num ) {
 }
 
 /**
+ * @fn void interrupt_unmask_fast(int8_t)
+ * @brief Disable fast interrupt
+ * @param num interrupt number to disable
+ */
+__no_stack_protector void interrupt_unmask_fast( const int8_t num ) {
+  assert( interrupt_use_fast( ( size_t )num ) );
+  io_out32( peripheral_base_get( PERIPHERAL_GPIO ) + INTERRUPT_FIQ_CONTROL, 0 );
+}
+
+/**
  * @fn void interrupt_handle_possible(void*, bool)
  * @brief Method to enqueue possible interrupt handler
  * @param context
@@ -143,61 +173,57 @@ __no_stack_protector void interrupt_unmask_specific( const int8_t num ) {
  */
 void interrupt_handle_possible( void* context, const bool fast ) {
   // get source
-  const uint32_t source = io_in32( peripheral_base_get( PERIPHERAL_LOCAL ) + 0x60 );
+  const uint32_t irq_source = io_in32( peripheral_base_get( PERIPHERAL_LOCAL ) + 0x60 );
+  const uint32_t fiq_source = io_in32( peripheral_base_get( PERIPHERAL_LOCAL ) + 0x70 );
   // handle not fast and timer match
-  if ( ! fast && ( source & ARM_CORE0_TIMER_MATCH || timer_missed_interrupt() ) ) {
+  if ( ! fast && ( irq_source & ARM_CORE0_TIMER_MATCH ) ) {
     interrupt_handle(
       ARM_CORE0_TIMER_INTERRUPT,
       INTERRUPT_NORMAL,
-      context,
-      true
+      context
     );
   }
   // handle gpu interrupt
-  if ( source & 1 << 8 ) {
+  if ( ! fast && ( irq_source & 1 << 8 ) ) {
     const uintptr_t base = ( uint32_t )peripheral_base_get( PERIPHERAL_GPIO );
-    // normal interrupt
-    if ( ! fast ) {
-      uint32_t pending1 = io_in32( base + INTERRUPT_IRQ_PENDING_1 ) &
-        io_in32( base + INTERRUPT_ENABLE_IRQ_1 );
-      uint32_t pending2 = io_in32( base + INTERRUPT_IRQ_PENDING_2 ) &
-        io_in32( base + INTERRUPT_ENABLE_IRQ_2 );
-      // handle pending 1
-      while ( pending1 ) {
-        const int interrupt_number = __builtin_ctz( pending1 );
-        interrupt_handle(
-          ( size_t )interrupt_number,
-          INTERRUPT_NORMAL,
-          context,
-          true
-        );
-        pending1 &= ( pending1 - 1 );
-      }
-      // handle pending 2
-      while ( pending2 ) {
-        const int interrupt_number = __builtin_ctz( pending2 );
-        interrupt_handle(
-          ( size_t )interrupt_number + 32,
-          INTERRUPT_NORMAL,
-          context,
-          true
-        );
-        pending2 &= ( pending2 - 1 );
-      }
-    // fast interrupt handling
-    } else {
-      // get set interrupt
-      uint32_t interrupt_number = io_in32( base + INTERRUPT_FIQ_CONTROL );
-      // get only number
-      interrupt_number &= 0x7f;
-      // handle interrupt
+    uint32_t pending1 = io_in32( base + INTERRUPT_IRQ_PENDING_1 ) &
+      io_in32( base + INTERRUPT_ENABLE_IRQ_1 );
+    uint32_t pending2 = io_in32( base + INTERRUPT_IRQ_PENDING_2 ) &
+      io_in32( base + INTERRUPT_ENABLE_IRQ_2 );
+    // handle pending 1
+    while ( pending1 ) {
+      const int interrupt_number = __builtin_ctz( pending1 );
       interrupt_handle(
         ( size_t )interrupt_number,
-        INTERRUPT_FAST,
-        context,
-        true
+        INTERRUPT_NORMAL,
+        context
       );
+      pending1 &= ( pending1 - 1 );
     }
+    // handle pending 2
+    while ( pending2 ) {
+      const int interrupt_number = __builtin_ctz( pending2 );
+      interrupt_handle(
+        ( size_t )interrupt_number + 32,
+        INTERRUPT_NORMAL,
+        context
+      );
+      pending2 &= ( pending2 - 1 );
+    }
+  }
+  // fast interrupt handling
+  if ( fast && ( fiq_source & 1 << 8 ) ) {
+    // get set interrupt
+    uint32_t interrupt_number = io_in32(
+      peripheral_base_get( PERIPHERAL_GPIO ) + INTERRUPT_FIQ_CONTROL );
+    // get only number
+    interrupt_number &= 0x7f;
+    // handle interrupt
+    interrupt_handle(
+      ( size_t )interrupt_number,
+      INTERRUPT_FAST,
+      context
+    );
   }
 }
 
@@ -215,7 +241,11 @@ __no_stack_protector void interrupt_disable_after_handling( const int8_t num ) {
     return;
   }
   // unmask interrupt
-  interrupt_unmask_specific( num );
+  if ( interrupt_use_fast( ( size_t )num ) ) {
+    interrupt_unmask_fast( num );
+  } else {
+    interrupt_unmask_specific( num );
+  }
 }
 
 /**
@@ -240,6 +270,7 @@ void interrupt_platform_init( void ) {
     io_out32( interrupt_1_disable, 0xFFFFFFFF );
     io_out32( interrupt_2_disable, 0xFFFFFFFF );
     io_out32( interrupt_basic_disable, 0xFFFFFFFF );
+    io_out32( base + INTERRUPT_FIQ_CONTROL, 0 );
     // adjust gpu routing to route to core 0
     io_out32( peripheral_base_get( PERIPHERAL_LOCAL ) + 0x0C, 0 );
   #endif

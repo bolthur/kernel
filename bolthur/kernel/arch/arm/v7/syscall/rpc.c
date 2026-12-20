@@ -18,8 +18,10 @@
  */
 
 #include <errno.h>
+#include "../../../../panic.h"
 #include "../../../../syscall.h"
 #include "../../../../rpc/generic.h"
+#include "../../../../rpc/backup.h"
 #include "../../../../rpc/data.h"
 #include "../../../../lib/stdlib.h"
 #include "../../../../lib/string.h"
@@ -47,7 +49,7 @@ void syscall_rpc_raise( void* context ) {
   // debug output
   #if defined( PRINT_SYSCALL )
     DEBUG_OUTPUT(
-      "syscall_rpc_raise( %zu, %d, %p, %#zx, %zu, %d, %d, %d ) from %d\r\n",
+      "syscall_rpc_raise( %zu, %d, %p, %#zx, %"PRIu64", %d, %d, %d ) from %d\r\n",
       type,
       process,
       data,
@@ -66,7 +68,7 @@ void syscall_rpc_raise( void* context ) {
       DEBUG_OUTPUT( "Error while preparing process!\r\n" )
     #endif
     // error return
-    syscall_populate_error( context, ( size_t )-EAGAIN );
+    syscall_populate_error64( context, ( size_t )-EAGAIN );
     // early exit
     return;
   }
@@ -77,7 +79,7 @@ void syscall_rpc_raise( void* context ) {
       DEBUG_OUTPUT( "Interrupts are not allowed to be raised!\r\n" )
     #endif
     // populate error
-    syscall_populate_error( context, ( size_t )-EINVAL );
+    syscall_populate_error64( context, ( size_t )-EINVAL );
     // early exit
     return;
   }
@@ -93,7 +95,7 @@ void syscall_rpc_raise( void* context ) {
       )
     #endif
     // populate error
-    syscall_populate_error( context, ( size_t )-ESRCH );
+    syscall_populate_error64( context, ( size_t )-ESRCH );
     // early exit
     return;
   }
@@ -104,7 +106,7 @@ void syscall_rpc_raise( void* context ) {
       DEBUG_OUTPUT( "Target not ready!\r\n" )
     #endif
     // populate error
-    syscall_populate_error( context, ( size_t )-EAGAIN );
+    syscall_populate_error64( context, ( size_t )-EAGAIN );
     // early exit
     return;
   }
@@ -116,7 +118,7 @@ void syscall_rpc_raise( void* context ) {
       DEBUG_OUTPUT( "Invalid parameters received / not mapped!\r\n" )
     #endif
     // set return and exit
-    syscall_populate_error( context, ( size_t )-EINVAL );
+    syscall_populate_error64( context, ( size_t )-EINVAL );
     // early exit
     return;
   }
@@ -134,7 +136,7 @@ void syscall_rpc_raise( void* context ) {
         )
       #endif
       // populate error
-      syscall_populate_error( context, ( size_t )-ENOMEM );
+      syscall_populate_error64( context, ( size_t )-ENOMEM );
       // early exit
       return;
     }
@@ -147,7 +149,7 @@ void syscall_rpc_raise( void* context ) {
       // free again duplicated data
       free( dup_data );
       // populate error
-      syscall_populate_error( context, ( size_t )-EIO );
+      syscall_populate_error64( context, ( size_t )-EIO );
       // early exit
       return;
     }
@@ -170,7 +172,8 @@ void syscall_rpc_raise( void* context ) {
     origin_rpc_data_id,
     false,
     false,
-    false
+    false,
+    nullptr
   );
   // free duplicate again
   if ( dup_data ) {
@@ -183,7 +186,7 @@ void syscall_rpc_raise( void* context ) {
       DEBUG_OUTPUT( "rpc raise failed!\r\n" )
     #endif
     // set error response
-    syscall_populate_error( context, ( size_t )-ENOMEM );
+    syscall_populate_error64( context, ( size_t )-ENOMEM );
     // skip rest
     return;
   }
@@ -203,7 +206,7 @@ void syscall_rpc_raise( void* context ) {
       DEBUG_OUTPUT( "no return rpc call\r\n" )
     #endif
     // set success response
-    syscall_populate_success( context, 0 );
+    syscall_populate_success64( context, 0 );
     // skip rest
     return;
   }
@@ -212,7 +215,7 @@ void syscall_rpc_raise( void* context ) {
     // debug output
     #if defined( PRINT_SYSCALL )
       DEBUG_OUTPUT(
-        "blocking process with id %d ( %d / %zu )!\r\n",
+        "blocking process with id %d ( %d / %"PRIu64" )!\r\n",
         task_thread_current_thread->process->id,
         TASK_THREAD_STATE_RPC_WAIT_FOR_RETURN,
         rpc->data_id
@@ -228,7 +231,7 @@ void syscall_rpc_raise( void* context ) {
   } else if ( ! synchronous ) {
     // debug output
     #if defined( PRINT_SYSCALL )
-      DEBUG_OUTPUT( "rpc->data_id = %zu\r\n", rpc->data_id )
+      DEBUG_OUTPUT( "rpc->data_id = %"PRIu64"\r\n", rpc->data_id )
     #endif
     // populate data id in backup in case it's in current thread and already active
     if ( rpc->thread == task_thread_current_thread && rpc->active ) {
@@ -238,12 +241,13 @@ void syscall_rpc_raise( void* context ) {
       syscall_populate_success64( context, rpc->data_id );
     }
   }
-  // switch it
-  if ( task_thread_current_thread != rpc->thread && synchronous ) {
-    // enqueue scheduler
-    if ( ! task_thread_try_switch_to ) {
-      task_thread_try_switch_to = rpc->thread;
-    }
+  // switch it when it is synchronous, thread differs, and it is not handling
+  // an interrupt
+  if (
+    task_thread_current_thread != rpc->thread
+    && synchronous
+    && ! task_thread_current_thread->handling_interrupt
+  ) {
     // enqueue process event
     event_enqueue( EVENT_PROCESS );
   }
@@ -263,7 +267,7 @@ void syscall_rpc_ret( void* context ) {
   const size_t length = syscall_get_parameter( context, 4 );
   #if defined( PRINT_SYSCALL )
     DEBUG_OUTPUT(
-      "syscall_rpc_ret( %zu, %p, %#zx, %zu ) from %d\r\n",
+      "syscall_rpc_ret( %zu, %p, %#zx, %"PRIu64" ) from %d\r\n",
       type,
       data,
       length,
@@ -294,7 +298,7 @@ void syscall_rpc_ret( void* context ) {
   if ( ! active ) {
     // debug output
     #if defined( PRINT_SYSCALL )
-      DEBUG_OUTPUT( "No activ rpc found for %zu!\r\n", original_rpc_id )
+      DEBUG_OUTPUT( "No activ rpc found for %"PRIu64"!\r\n", original_rpc_id )
     #endif
     syscall_populate_error( context, ( size_t )-EAGAIN );
     return;
@@ -324,7 +328,7 @@ void syscall_rpc_ret( void* context ) {
   uint64_t blocked_data_id = active->data_id;
   #if defined( PRINT_SYSCALL )
     DEBUG_OUTPUT(
-      "blocked_data_id = %zu, original_rpc_id = %zu\r\n",
+      "blocked_data_id = %"PRIu64", original_rpc_id = %"PRIu64"\r\n",
       blocked_data_id,
       original_rpc_id
     )
@@ -333,13 +337,15 @@ void syscall_rpc_ret( void* context ) {
   rpc_origin_source_t* info = rpc_generic_source_info(
     original_rpc_id ? original_rpc_id : active->data_id );
   #if defined( PRINT_SYSCALL )
-    DEBUG_OUTPUT( "active->sync = %d, info->sync = %d, rpc_id: %zu, source: %d, origin_rpc_id: %zu, type: %zu\r\n",
+    if ( info ) {
+      DEBUG_OUTPUT( "active->sync = %d, info->sync = %d, rpc_id: %"PRIu64", source: %d, origin_rpc_id: %"PRIu64", type: %zu\r\n",
         active->sync ? 1 : 0,
         info->sync ? 1 : 0,
         info->rpc_id,
         info->source_process,
         info->origin_rpc_id,
         info->type )
+    }
   #endif
   if ( ! active->sync || original_rpc_id ) {
     // overwrite blocked data id
@@ -354,7 +360,7 @@ void syscall_rpc_ret( void* context ) {
     if ( original_rpc_id && target && info && active->type != type ) {
       #if defined( PRINT_SYSCALL )
         DEBUG_OUTPUT(
-          "rpc_id: %zu, source: %d, sync: %d, origin_rpc_id: %zu, type: %zu\r\n",
+          "rpc_id: %"PRIu64", source: %d, sync: %d, origin_rpc_id: %"PRIu64", type: %zu\r\n",
           info->rpc_id,
           info->source_process,
           info->sync ? 1 : 0,
@@ -362,7 +368,7 @@ void syscall_rpc_ret( void* context ) {
           info->type
         )
         DEBUG_OUTPUT(
-          "sync = %d, data_id: %zu, original_data_id: %zu, type: %zu / %zu\r\n",
+          "sync = %d, data_id: %"PRIu64", original_data_id: %"PRIu64", type: %zu / %zu\r\n",
           active->sync ? 1 : 0,
           active->data_id,
           active->origin_data_id,
@@ -378,7 +384,7 @@ void syscall_rpc_ret( void* context ) {
       if ( ! info ) {
         #if defined( PRINT_SYSCALL )
           DEBUG_OUTPUT(
-            "No blocked thread found with %d / %zu\r\n",
+            "No blocked thread found with %d / %"PRIu64"\r\n",
             TASK_THREAD_STATE_RPC_WAIT_FOR_RETURN,
             original_rpc_id
           )
@@ -390,7 +396,7 @@ void syscall_rpc_ret( void* context ) {
       }
       #if defined( PRINT_SYSCALL )
         DEBUG_OUTPUT(
-          "rpc_id: %zu, source: %d, sync: %d, origin_rpc_id: %zu, type: %zu\r\n",
+          "rpc_id: %"PRIu64", source: %d, sync: %d, origin_rpc_id: %"PRIu64", type: %zu\r\n",
           info->rpc_id,
           info->source_process,
           info->sync ? 1 : 0,
@@ -419,7 +425,7 @@ void syscall_rpc_ret( void* context ) {
       // loop until usable thread has been found
       while ( current && ! target ) {
         // get thread
-        auto const tmp = ( task_thread_t* )current->data;
+        auto const tmp = ( task_thread_t* )( ( uintptr_t )current->data );
         // FIXME: CHECK IF ACTIVE
         target = tmp;
         // get next thread
@@ -450,7 +456,7 @@ void syscall_rpc_ret( void* context ) {
   }
   #if defined( PRINT_SYSCALL )
     DEBUG_OUTPUT(
-      "blocked_data_id = %zu, original_rpc_id = %zu\r\n",
+      "blocked_data_id = %"PRIu64", original_rpc_id = %"PRIu64"\r\n",
       blocked_data_id,
       original_rpc_id
     )
@@ -472,7 +478,7 @@ void syscall_rpc_ret( void* context ) {
     );
     if ( err ) {
       #if defined( PRINT_SYSCALL )
-        DEBUG_OUTPUT( "Unable to push return to source data queue\r\n" )
+        DEBUG_OUTPUT( "Unable to push return to source data queue: %d\r\n", err )
       #endif
       // free duplicate
       free( dup_data );
@@ -482,11 +488,11 @@ void syscall_rpc_ret( void* context ) {
       return;
     }
     #if defined( PRINT_SYSCALL )
-      DEBUG_OUTPUT( "data_id = %zu\r\n", data_id )
+      DEBUG_OUTPUT( "data_id = %"PRIu64"\r\n", data_id )
       DEBUG_OUTPUT(
-        "target->state = %d, target->state_data = %p\r\n",
+        "target->state = %d, target->state_data->data_size = %"PRIu64"\r\n",
         target->state,
-        target->state_data.data_ptr
+        target->state_data.data_size
       )
       DEBUG_OUTPUT( "Using target: %d, using active: %d\r\n",
         target != task_thread_current_thread ? 1 : 0,
@@ -516,7 +522,7 @@ void syscall_rpc_ret( void* context ) {
       );
       #if defined( PRINT_SYSCALL )
         DEBUG_OUTPUT(
-          "unblock threads of process %d and blocked data %zu\r\n",
+          "unblock threads of process %d and blocked data %"PRIu64"\r\n",
           target->process->id,
           blocked_data_id
         )
@@ -552,11 +558,12 @@ void syscall_rpc_ret( void* context ) {
       blocked_data_id,
       false,
       false,
-      false
+      false,
+      nullptr
     );
     #if defined( PRINT_SYSCALL )
       DEBUG_OUTPUT(
-        "active->data_id = %zu, backup->data_id = %zu, type = %zu\r\n",
+        "active->data_id = %"PRIu64", backup->data_id = %"PRIu64", type = %zu\r\n",
         active->data_id,
         backup->data_id,
         type

@@ -39,6 +39,7 @@ bool syscall_init( void ) {
     || ! SYSCALL_BIND( SYSCALL_PROCESS_REPLACE, syscall_process_replace )
     || ! SYSCALL_BIND( SYSCALL_PROCESS_PARENT_BY_ID, syscall_process_parent_by_id )
     || ! SYSCALL_BIND( SYSCALL_PROCESS_EXIST, syscall_process_exist )
+    || ! SYSCALL_BIND( SYSCALL_PROCESS_HALT, syscall_process_halt )
   ) {
     return false;
   }
@@ -47,6 +48,7 @@ bool syscall_init( void ) {
     ! SYSCALL_BIND( SYSCALL_THREAD_CREATE, syscall_thread_create )
     || ! SYSCALL_BIND( SYSCALL_THREAD_EXIT, syscall_thread_exit )
     || ! SYSCALL_BIND( SYSCALL_THREAD_ID, syscall_thread_id )
+    || ! SYSCALL_BIND( SYSCALL_THREAD_NICE_LEVEL, syscall_thread_nice_level )
   ) {
     return false;
   }
@@ -73,6 +75,7 @@ bool syscall_init( void ) {
     || ! SYSCALL_BIND( SYSCALL_RPC_END, syscall_rpc_end )
     || ! SYSCALL_BIND( SYSCALL_RPC_WAIT_FOR_READY, syscall_rpc_wait_for_ready )
     || ! SYSCALL_BIND( SYSCALL_RPC_CLEANUP, syscall_rpc_cleanup )
+    || ! SYSCALL_BIND( SYSCALL_RPC_MAILBOX_SIZE, syscall_rpc_mailbox_size )
   ) {
     return false;
   }
@@ -81,6 +84,7 @@ bool syscall_init( void ) {
     ! SYSCALL_BIND( SYSCALL_INTERRUPT_ACQUIRE, syscall_interrupt_acquire )
     || ! SYSCALL_BIND( SYSCALL_INTERRUPT_RELEASE, syscall_interrupt_release )
     || ! SYSCALL_BIND( SYSCALL_INTERRUPT_HANDLED, syscall_interrupt_handled )
+    || ! SYSCALL_BIND( SYSCALL_INTERRUPT_MASK, syscall_interrupt_mask )
   ) {
     return false;
   }

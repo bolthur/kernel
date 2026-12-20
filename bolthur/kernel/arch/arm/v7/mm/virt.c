@@ -400,40 +400,6 @@ bool virt_destroy_context( virt_context_t* ctx, const bool unmap_only ) {
 }
 
 /**
- * @fn uint64_t virt_create_table(virt_context_t*, uintptr_t, uint64_t)
- * @brief Method to create table
- *
- * @param ctx context to create table for
- * @param addr address the table is necessary for
- * @param table page table address
- * @return uint64_t address of table
- */
-uint64_t virt_create_table(
-  virt_context_t* ctx,
-  const uintptr_t addr,
-  const uint64_t table
-) {
-  // check context
-  if ( ! ctx ) {
-    return 0;
-  }
-
-  // check for v7 long descriptor format
-  if ( ID_MMFR0_VSMA_V7_PAGING_LPAE == virt_supported_mode ) {
-    return v7_long_create_table( ctx, addr, table );
-  // check v7 short descriptor format
-  } else if (
-    ( ID_MMFR0_VSMA_V7_PAGING_REMAP_ACCESS == virt_supported_mode )
-    || ( ID_MMFR0_VSMA_V7_PAGING_PXN == virt_supported_mode )
-  ) {
-    return v7_short_create_table( ctx, addr, table );
-  // Panic when mode is unsupported
-  } else {
-    PANIC( "Unsupported mode!" )
-  }
-}
-
-/**
  * @fn bool virt_set_context(virt_context_t*)
  * @brief Method to enable given context
  *

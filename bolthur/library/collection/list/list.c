@@ -20,24 +20,23 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <inttypes.h>
 #include "list.h"
 
 /**
- * @fn int32_t list_default_lookup(const list_item_t*, const void*)
+ * @fn int32_t list_default_lookup(const list_item_t*, const uint64_t)
  * @brief Default lookup if not passed during creation
- *
  * @param a
  * @param b
  * @return int32_t
  */
-int32_t list_default_lookup( const list_item_t* a, const void* b ) {
+int32_t list_default_lookup( const list_item_t* a, const uint64_t b ) {
   return a->data == b ? 0 : 1;
 }
 
 /**
  * @fn void list_default_cleanup(list_item_t*)
  * @brief Default cleanup if not passed during creation
- *
  * @param a
  */
 void list_default_cleanup( list_item_t* a ) {
@@ -46,30 +45,28 @@ void list_default_cleanup( list_item_t* a ) {
 }
 
 /**
- * @fn bool list_default_insert(list_manager_t*, void*)
+ * @fn bool list_default_insert(list_manager_t*, uint64_t)
  * @brief Default insert callback
- *
  * @param list
  * @param data
  * @return
  */
-bool list_default_insert( list_manager_t* list, void* data ) {
+bool list_default_insert( list_manager_t* list, const uint64_t data ) {
   return list_push_back_data( list, data );
 }
 
 /**
  * @fn list_manager_t list_construct*(list_lookup_func_t, list_cleanup_func_t, list_insert_func_t)
  * @brief Method to construct list
- *
- * @param lookup
- * @param cleanup
- * @param insert
+ * @param lookup lookup callback
+ * @param cleanup cleanup callback
+ * @param insert insert callback
  * @return list_manager_t* pointer to created list
  */
 list_manager_t* list_construct(
-  list_lookup_func_t lookup,
-  list_cleanup_func_t cleanup,
-  list_insert_func_t insert
+  const list_lookup_func_t lookup,
+  const list_cleanup_func_t cleanup,
+  const list_insert_func_t insert
 ) {
   // allocate list
   list_manager_t* list = malloc( sizeof( list_manager_t ) );
@@ -109,28 +106,22 @@ list_manager_t* list_construct(
 /**
  * @fn void list_destruct(list_manager_t*)
  * @brief Method to destruct list
- *
  * @param list list to use
+ * @todo check whether that works correctly
  */
 void list_destruct( list_manager_t* list ) {
-  list_item_t* current;
-  list_item_t* next;
-
   // check parameter
   if ( !list ) {
     return;
   }
   // populate current
-  current = list->first;
-
+  list_item_t* current = list->first;
   // loop through list until end
   while ( current ) {
     // get next element
-    next = current->next;
-
+    list_item_t* next = current->next;
     // additional cleanup
     list->cleanup( current );
-
     // overwrite current with next
     current = next;
   }
@@ -142,7 +133,6 @@ void list_destruct( list_manager_t* list ) {
 /**
  * @fn bool list_empty(list_manager_t*)
  * @brief Method checks for list is empty
- *
  * @param list
  * @return true empty list
  * @return false at least one item
@@ -164,22 +154,19 @@ bool list_empty( list_manager_t* list ) {
 }
 
 /**
- * @fn list_item_t list_lookup_data*(list_manager_t*, void*)
+ * @fn list_item_t list_lookup_data*(list_manager_t*, uint64_t)
  * @brief Search a list item by data
- *
  * @param list list to lookup
  * @param data data to find
  * @return list_item_t*
  */
-list_item_t* list_lookup_data( list_manager_t* list, void* data ) {
+list_item_t* list_lookup_data( list_manager_t* list, const uint64_t data ) {
   // check parameter
   if ( !list ) {
     return nullptr;
   }
-
   // populate current
   list_item_t* current = list->first;
-
   // loop through list until end
   while ( current ) {
     if ( 0 == list->lookup( current, data ) ) {
@@ -188,7 +175,6 @@ list_item_t* list_lookup_data( list_manager_t* list, void* data ) {
     // check next one
     current = current->next;
   }
-
   // return not found
   return nullptr;
 }
@@ -196,7 +182,6 @@ list_item_t* list_lookup_data( list_manager_t* list, void* data ) {
 /**
  * @fn list_item_t list_lookup_item*(list_manager_t*, const list_item_t*)
  * @brief Search a list item by item
- *
  * @param list list to lookup
  * @param item item to find
  * @return list_item_t*
@@ -206,10 +191,8 @@ list_item_t* list_lookup_item( list_manager_t* list, const list_item_t* item ) {
   if ( !list ) {
     return nullptr;
   }
-
   // populate current
   list_item_t* current = list->first;
-
   // loop through list until end
   while ( current ) {
     if ( item == current ) {
@@ -218,19 +201,17 @@ list_item_t* list_lookup_item( list_manager_t* list, const list_item_t* item ) {
     // check next one
     current = current->next;
   }
-
   // return not found
   return nullptr;
 }
 
 /**
- * @fn list_item_t list_item_create*(void*)
+ * @fn list_item_t list_item_create*(uint64_t)
  * @brief Helper for creating a list node
- *
  * @param data data to populate
  * @return list_item_t* pointer to created node
  */
-list_item_t* list_item_create( void* data ) {
+list_item_t* list_item_create( const uint64_t data ) {
   // allocate new node
   list_item_t* node = malloc( sizeof( list_item_t ) );
   // check malloc result
@@ -248,14 +229,13 @@ list_item_t* list_item_create( void* data ) {
 /**
  * @fn void list_peek_front_data*(list_manager_t*)
  * @brief Method to get element from list like pop without removal
- *
  * @param list list to use
- * @return void* data of first element or nullptr if empty
+ * @return uint64_t data of first element or nullptr if empty
  */
-void* list_peek_front_data( list_manager_t* list ) {
+uint64_t list_peek_front_data( list_manager_t* list ) {
   // handle invalid parameter or empty
   if ( ! list || ! list->first ) {
-    return nullptr;
+    return LIST_INVALID_DATA;
   }
   // return first element data
   return list->first->data;
@@ -264,60 +244,40 @@ void* list_peek_front_data( list_manager_t* list ) {
 /**
  * @fn void list_peek_back_data*(list_manager_t*)
  * @brief Method to get element from list like pop without removal
- *
  * @param list list to use
- * @return void* data of first element or nullptr if empty
+ * @return uint64_t data of first element or nullptr if empty
  */
-void* list_peek_back_data( list_manager_t* list ) {
-  // check parameter
-  if ( !list ) {
-    return nullptr;
-  }
-  // get last element
-  list_item_t* last = list->last;
-  // handle empty list
-  if ( !last ) {
-    return nullptr;
+uint64_t list_peek_back_data( list_manager_t* list ) {
+  // handle invalid parameter or empty
+  if ( ! list || ! list->last ) {
+    return LIST_INVALID_DATA;
   }
   // return data of first element
-  return last->data;
+  return list->last->data;
 }
 
 /**
  * @fn void list_pop_front_data*(list_manager_t*)
  * @brief Method to pop element from list
- *
  * @param list list to use
- * @return void* data of first element or nullptr if empty
+ * @return uint64_t data of first element or nullptr if empty
  */
-void* list_pop_front_data( list_manager_t* list ) {
-  // check parameter
-  if ( !list ) {
-    return nullptr;
+uint64_t list_pop_front_data( list_manager_t* list ) {
+  // handle invalid parameter or empty
+  if ( ! list || ! list->first ) {
+    return LIST_INVALID_DATA;
   }
   // get first element
   list_item_t* first = list->first;
-
-  // handle empty list
-  if ( !first ) {
-    return nullptr;
-  }
-
   // cache data of first element
-  void* data = first->data;
-  // change previous of next element if existing
-  if ( first->next ) {
-    // change previous
-    first->next->previous = nullptr;
+  const uint64_t data = first->data;
+  // set first to next
+  list->first = list->first->next;
+  if ( list->first ) {
+    list->first->previous = nullptr;
+  } else {
+    list->last = nullptr;
   }
-
-  // change list to next to remove first element from list
-  list->first = first->next;
-  // change last if no next element is existing
-  if ( !list->first || !list->first->next ) {
-    list->last = list->first;
-  }
-
   // free first element
   free( first );
   // return set data
@@ -327,38 +287,25 @@ void* list_pop_front_data( list_manager_t* list ) {
 /**
  * @fn void list_pop_back_data*(list_manager_t*)
  * @brief Method to pop element from list
- *
- * @param list list to use
- * @return void* data of first element or nullptr if empty
+ * @param list the list to use
+ * @return uint64_t data of first element or nullptr if empty
  */
-void* list_pop_back_data( list_manager_t* list ) {
-  // check parameter
-  if ( !list ) {
-    return nullptr;
+uint64_t list_pop_back_data( list_manager_t* list ) {
+  // handle invalid parameter or empty
+  if ( ! list || ! list->last ) {
+    return LIST_INVALID_DATA;
   }
   // get last element
   list_item_t* last = list->last;
-
-  // handle empty list
-  if ( !last ) {
-    return nullptr;
-  }
-
   // cache data of first element
-  void* data = last->data;
-  // change next of previous element if existing
-  if ( last->previous ) {
-    // change previous
-    last->previous->next = nullptr;
+  const uint64_t data = last->data;
+  // change last to previous
+  list->last = list->last->previous;
+  if ( list->last ) {
+    list->last->next = nullptr;
+  } else {
+    list->first = nullptr;
   }
-
-  // change list to next to remove first element from list
-  list->last = last->previous;
-  // change first if no next element is existing
-  if ( !list->last || !list->last->previous ) {
-    list->first = list->last;
-  }
-
   // free first element
   free( last );
   // return set data
@@ -368,7 +315,6 @@ void* list_pop_back_data( list_manager_t* list ) {
 /**
  * @fn void list_print(list_manager_t*)
  * @brief Method to print list
- *
  * @param list list to use
  */
 void list_print( list_manager_t* list ) {
@@ -378,63 +324,25 @@ void list_print( list_manager_t* list ) {
   }
   // populate current
   const list_item_t* current = list->first;
-
   // loop through list until end
   while ( current ) {
-    printf( "list->data = %p\r\n", current->data );
+    printf( "list->data = %"PRIu64"\r\n", current->data );
     // get next element
     current = current->next;
   }
 }
 
 /**
- * @fn list_item_t* list_push_front_data(list_manager_t*, void*)
+ * @fn list_item_t* list_push_front_data(list_manager_t*, uint64_t)
  * @brief Method to push node with data into list
- *
  * @param list list to use
  * @param data data to push into list
  * @return true
  * @return false
  */
-list_item_t* list_push_front_data( list_manager_t* list, void* data ) {
+list_item_t* list_push_front_data( list_manager_t* list, const uint64_t data ) {
   // handle invalid parameter
-  if ( ! list || ! data ) {
-    return nullptr;
-  }
-  // set list head
-  list_item_t* first = list->first;
-  // create new node
-  list_item_t* node = list_item_create(data);
-  // handle error
-  if ( !node ) {
-    return nullptr;
-  }
-  // set next to first
-  node->next = first;
-  // set previous for first element
-  if ( first ) {
-    first->previous = node;
-  }
-  // overwrite first element within list pointer
-  list->first = node;
-  // set last element if invalid
-  if ( ! list->last ) {
-    list->last = list->first;
-  }
-  return node;
-}
-
-/**
- * @fn list_item_t* list_push_back_data(list_manager_t*, void*)
- * @brief Method to push node with data into list
- *
- * @param list list to use
- * @param data data to push into list
- * @return
- */
-list_item_t* list_push_back_data( list_manager_t* list, void* data ) {
-  // handle invalid parameter
-  if ( !list || !data ) {
+  if ( ! list || LIST_INVALID_DATA == data ) {
     return nullptr;
   }
   // create new node
@@ -443,32 +351,73 @@ list_item_t* list_push_back_data( list_manager_t* list, void* data ) {
   if ( ! node ) {
     return nullptr;
   }
-  // handle empty
-  if ( ! list->first ) {
-    list->first = list->last = node;
-    return node;
+  // cache first item
+  list_item_t* const first = list->first;
+  // set previous and next of node
+  node->previous = nullptr;
+  node->next = first;
+  // set either previous of first or last of list to node
+  if ( first ) {
+    first->previous = node;
+  } else {
+    list->last = node;
   }
-  // set previous to last
-  node->previous = list->last;
-  // set next for last element
-  list->last->next = node;
-  // overwrite last element within list pointer
-  list->last = node;
-  // return success
+  // set first element
+  list->first = node;
+  // return node
   return node;
 }
 
 /**
- * @fn bool list_push_after_data(struct list_manager*, void*, void*)
+ * @fn list_item_t* list_push_back_data(list_manager_t*, uint64_t)
+ * @brief Method to push node with data into list
+ * @param list list to use
+ * @param data data to push into list
+ * @return
+ */
+list_item_t* list_push_back_data( list_manager_t* list, const uint64_t data ) {
+  // handle invalid parameter
+  if ( ! list || LIST_INVALID_DATA == data ) {
+    return nullptr;
+  }
+  // create new node
+  list_item_t* node = list_item_create( data );
+  // handle error
+  if ( ! node ) {
+    return nullptr;
+  }
+  // cache last
+  list_item_t* const last = list->last;
+  // set next and previous
+  node->previous = last;
+  node->next = nullptr;
+  // set either next of last or first to node
+  if ( last ) {
+    last->next = node;
+  } else {
+    list->first = node;
+  }
+  // set last
+  list->last = node;
+  // return node
+  return node;
+}
+
+/**
+ * @fn bool list_push_after_data(struct list_manager*, uint64_t, uint64_t)
  * @brief Function to insert data after data element if found
  * @param list list to manipulate
  * @param after data where new data shall be added as next
  * @param data data to be added
  * @return
  */
-bool list_push_after_data( struct list_manager* list, void* after, void* data ) {
+bool list_push_after_data(
+  struct list_manager* list,
+  const uint64_t after,
+  const uint64_t data
+) {
   // handle invalid parameter
-  if ( ! list || ! data || ! after ) {
+  if ( ! list || LIST_INVALID_DATA == data || LIST_INVALID_DATA == after ) {
     return false;
   }
   // get item where to insert
@@ -483,50 +432,10 @@ bool list_push_after_data( struct list_manager* list, void* after, void* data ) 
   if ( !node ) {
     return false;
   }
-  // insert after found item
-  node->next = after_item->next;
-  if ( after_item->next ) {
-    after_item->next->previous = node;
-  }
-  node->previous = after_item;
-  after_item->next = node;
-  return true;
-}
-
-/**
- * @fn static bool list_remove_item_head(list_manager_t*)
- * @brief Helper to remove item from head
- * @param list
- * @return
- */
-static bool list_remove_item_head( list_manager_t* list ) {
-  if ( ! list->first ) {
+  // insert item after
+  if ( ! list_insert_item_after( list, after_item, node ) ) {
+    free( node );
     return false;
-  }
-  list->first = list->first->next;
-  if ( list->first ) {
-    list->first->previous = nullptr;
-  } else {
-    list->last = nullptr;
-  }
-  return true;
-}
-
-/**
- * @fn static bool list_remove_item_head(list_manager_t*)
- * @brief Helper to remove item from tail
- * @param list
- * @return
- */
-static bool list_remove_item_tail( list_manager_t* list ) {
-  if ( ! list->last ) {
-    return false;
-  }
-  list->last = list->last->previous;
-  if ( list->last ) {
-    list->last->next = nullptr;
-  } else {
-    list->first = nullptr;
   }
   return true;
 }
@@ -539,26 +448,40 @@ static bool list_remove_item_tail( list_manager_t* list ) {
  * @return
  */
 static bool list_remove_item_internal( list_manager_t* list, list_item_t* node ) {
-  if ( ! list || ! node ) {
+  // validate parameter
+  if ( ! list || ! node || ! list->first ) {
     return false;
   }
-  bool result = false;
-  if ( node == list->first ) {
-    result = list_remove_item_head( list );
-  } else if ( node == list->last ) {
-    result = list_remove_item_tail( list );
-  } else {
-    node->previous->next = node->next;
-    node->next->previous = node->previous;
-    result = true;
+  // check for detached node or head of another list
+  if ( node != list->first && !node->previous ) {
+    return false;
   }
-  return result;
+  // check for detached node or tail of another list
+  if ( node != list->last && !node->next ) {
+    return false;
+  }
+  // either set next of previous or first to next
+  if ( node->previous ) {
+    node->previous->next = node->next;
+  } else {
+    list->first = node->next;
+  }
+  // either set previous of next of last to previous
+  if ( node->next ) {
+    node->next->previous = node->previous;
+  } else {
+    list->last = node->previous;
+  }
+  // reset previous and next
+  node->previous = nullptr;
+  node->next = nullptr;
+  // return success
+  return true;
 }
 
 /**
  * @fn bool list_remove_item(list_manager_t*, list_item_t*, bool)
  * @brief Remove list item
- *
  * @param list
  * @param item
  * @param cleanup
@@ -574,62 +497,50 @@ bool list_remove_item( list_manager_t* list, list_item_t* item, const bool clean
   // free list item
   if ( cleanup ) {
     list->cleanup( item );
-  } else {
-    item->next = item->previous = nullptr;
   }
   return true;
 }
 
 /**
- * @fn bool list_remove_data(list_manager_t*, void*, bool)
+ * @fn bool list_remove_data(list_manager_t*, uint64_t, bool)
  * @brief Remove list item
- *
  * @param list
  * @param data
  * @param cleanup
  * @return true
  * @return false
  */
-bool list_remove_data( list_manager_t* list, void* data, const bool cleanup ) {
+bool list_remove_data( list_manager_t* list, const uint64_t data, const bool cleanup ) {
   // handle invalid parameter
-  if ( !list || !data ) {
+  if ( ! list || LIST_INVALID_DATA == data ) {
     return false;
   }
   // stop if not existing
   list_item_t* item = list_lookup_data( list, data );
-  if ( !item ) {
+  if ( ! item ) {
     return false;
   }
   // remove item
-  const bool result = list_remove_item_internal( list, item );
-  if ( ! result ) {
-    return result;
-  }
-  // free list item
-  if ( cleanup ) {
-    list->cleanup( item );
-  } else {
-    item->next = item->previous = nullptr;
-  }
-  return true;
+  return list_remove_item( list, item, cleanup );
 }
 
 /**
- * @fn bool list_insert_data(list_manager_t*, void*)
+ * @fn bool list_insert_data(list_manager_t*, uint64_t)
  * @brief Insert data with insert callback
- *
  * @param list
  * @param data
  * @return
  */
-bool list_insert_data( list_manager_t* list, void* data ) {
+bool list_insert_data( list_manager_t* list, const uint64_t data ) {
+  if ( ! list || LIST_INVALID_DATA == data ) {
+    return false;
+  }
   return list->insert( list, data );
 }
 
 /**
- * @fn list_item_t* list_insert_data_before(list_manager_t*, list_item_t*, void*)
+ * @fn list_item_t* list_insert_data_before(list_manager_t*, list_item_t*, uint64_t)
  * @brief Insert data before item
- *
  * @param list
  * @param item
  * @param data
@@ -638,8 +549,12 @@ bool list_insert_data( list_manager_t* list, void* data ) {
 list_item_t* list_insert_data_before(
   list_manager_t* list,
   list_item_t* item,
-  void* data
+  const uint64_t data
 ) {
+  // validate parameter
+  if ( ! list || ! item || LIST_INVALID_DATA == data ) {
+    return nullptr;
+  }
   // handle item is first one
   if ( list->first == item ) {
     return list_push_front_data( list, data );
@@ -647,18 +562,14 @@ list_item_t* list_insert_data_before(
   // create new node
   list_item_t* to_insert = list_item_create( data );
   // handle error
-  if ( !to_insert ) {
+  if ( ! to_insert ) {
     return nullptr;
   }
-  // cache previous item
-  list_item_t* previous = item->previous;
-  if ( previous ) {
-    previous->next = to_insert;
-    to_insert->previous = previous;
+  // insert item
+  if ( ! list_insert_item_before( list, item, to_insert ) ) {
+    free( to_insert );
+    return nullptr;
   }
-  to_insert->next = item;
-  item->previous = to_insert;
-  // success
   return to_insert;
 }
 
@@ -670,41 +581,100 @@ list_item_t* list_insert_data_before(
  * @param to_insert item to insert
  * @return
  */
-list_item_t* list_insert_item_before( list_manager_t* list, list_item_t* item, list_item_t* to_insert ) {
-  if ( ! list || ! item || ! to_insert ) {
+list_item_t* list_insert_item_before(
+  list_manager_t* list,
+  list_item_t* item,
+  list_item_t* to_insert
+) {
+  // handle invalid parameter, empty list or item equals to insert
+  if ( ! list || ! list->first || ! item || ! to_insert || item == to_insert ) {
     return nullptr;
   }
-  if ( list->first == item ) {
-    list->first->previous = to_insert;
-    to_insert->next = list->first;
-    list->first = to_insert;
-    return to_insert;
+  // reject if to_insert appears to already be linked in a list
+  if ( to_insert->previous || to_insert->next || to_insert == list->first ) {
+    return nullptr;
+  }
+  // basic O(1) sanity check that `item` isn't a detached node
+  if (
+    ( item != list->first && !item->previous )
+    || ( item != list->last  && !item->next )
+  ) {
+    return nullptr;
   }
   // cache previous
-  list_item_t* previous = item->previous;
-  // set next of previous
-  previous->next = to_insert;
-  // set previous of to insert
+  list_item_t* const previous = item->previous;
+  // set previous and next of to insert
   to_insert->previous = previous;
-  // set next of to insert
   to_insert->next = item;
-  // set previous of item
+  // set previous of item to to_insert
   item->previous = to_insert;
-  // return node
+  // handle previous existing
+  if ( previous ) {
+    previous->next = to_insert;
+  } else {
+    // since item had no previous and passed the sanity check, item == list->first
+    list->first = to_insert;
+  }
+  // return inserted item
+  return to_insert;
+}
+
+/**
+ * @fn list_item_t* list_insert_item_after(list_manager_t*, list_item_t*, list_item_t*)
+ * @brief Wrapper to insert list item after specific item
+ * @param list list to work on
+ * @param item item where to insert after
+ * @param to_insert item to insert
+ * @return
+ */
+list_item_t* list_insert_item_after(
+  list_manager_t* list,
+  list_item_t* item,
+  list_item_t* to_insert
+) {
+  // handle invalid parameter, empty list or item equals to insert item
+  if ( ! list || ! list->first || ! item || ! to_insert || item == to_insert ) {
+    return nullptr;
+  }
+  // reject if to_insert appears to already be linked in a list
+  if ( to_insert->previous || to_insert->next || to_insert == list->first ) {
+    return nullptr;
+  }
+  // basic O(1) sanity check that `item` isn't a detached node
+  if (
+    ( item != list->first && ! item->previous )
+    || ( item != list->last  && ! item->next )
+  ) {
+    return nullptr;
+  }
+  // cache next
+  list_item_t* const next = item->next;
+  // set previous and next of to insert
+  to_insert->previous = item;
+  to_insert->next = next;
+  // set next of item
+  item->next = to_insert;
+  // handle next by setting previous
+  if ( next ) {
+    next->previous = to_insert;
+  } else {
+    // since item had no next and passed the sanity check, item == list->last
+    list->last = to_insert;
+  }
+  // return item
   return to_insert;
 }
 
 /**
  * @fn size_t list_count_item(list_manager_t*)
  * @brief Method to count list items
- *
  * @param list
  * @return
  */
-size_t list_count_item( list_manager_t* list ) {
+size_t list_count_item( const list_manager_t* list ) {
   size_t count = 0;
   // count all items
-  for ( list_item_t* current = list->first; current; current = current->next ) {
+  for ( const list_item_t* current = list->first; current; current = current->next ) {
     count++;
   }
   // return amount
@@ -714,12 +684,11 @@ size_t list_count_item( list_manager_t* list ) {
 /**
  * @fn list_item_t list_get_item_at_pos*(list_manager_t*, size_t)
  * @brief Helper to get item at position
- *
  * @param list
  * @param position
  * @return
  */
-list_item_t* list_get_item_at_pos( list_manager_t* list, size_t position ) {
+list_item_t* list_get_item_at_pos( const list_manager_t* list, const size_t position ) {
   size_t to_index = 0;
   list_item_t* current = list->first;
   // get parameter item

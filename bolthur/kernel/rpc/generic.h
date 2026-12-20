@@ -23,9 +23,8 @@
 #include "../../library/collection/avl/avl.h"
 #include "../task/process.h"
 #include "../task/thread.h"
-#include "backup.h"
 
-#define MAILBOX_SIZE 0x1000
+#define MAILBOX_SIZE 0x2000
 
 typedef struct {
   /** @brief avl node */
@@ -52,8 +51,8 @@ bool rpc_generic_setup( task_process_t* );
 void rpc_generic_destroy( task_process_t* );
 bool rpc_generic_ready( task_process_t* );
 bool rpc_generic_restore( task_thread_t* );
-bool rpc_generic_prepare_invoke( rpc_backup_t* );
-rpc_backup_t* rpc_generic_raise( task_thread_t*, task_process_t*, size_t, void*, size_t, task_thread_t*, bool, uint64_t, bool, bool, bool );
+bool rpc_generic_prepare_invoke( rpc_backup_t*, const void* );
+rpc_backup_t* rpc_generic_raise( task_thread_t*, task_process_t*, size_t, void*, size_t, task_thread_t*, bool, uint64_t, bool, bool, bool, const void* );
 bool rpc_generic_setup_mailbox( task_process_t* );
 void rpc_generic_destroy_mailbox( task_process_t* );
 

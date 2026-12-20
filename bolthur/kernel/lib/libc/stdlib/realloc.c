@@ -29,7 +29,7 @@
  * @param size size to allocate
  * @return void* allocated address or nullptr
  */
-__allocator void* realloc( void* ptr, const size_t size ) {
+void* realloc( void* ptr, const size_t size ) {
   // sanitizer stuff
   #if defined( HAS_SANITIZER )
     return kasan_realloc_hook( ptr, alignof( max_align_t ), size );

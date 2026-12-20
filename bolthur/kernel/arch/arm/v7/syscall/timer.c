@@ -33,7 +33,7 @@
  * @todo rework to expect timeout as nanoseconds
  */
 void syscall_timer_acquire( void* context ) {
-  // timeout is splitted across two registers
+  // timeout is split across two registers
   const uint32_t lower_timeout = syscall_get_parameter( context, 0 );
   const uint32_t upper_timeout = syscall_get_parameter( context, 1 );
   const uint64_t timeout = ( uint64_t )upper_timeout << 32 | lower_timeout;
@@ -52,7 +52,7 @@ void syscall_timer_acquire( void* context ) {
       DEBUG_OUTPUT( "timer already in the past\r\n" )
     #endif
     // return success without doing anything
-    syscall_populate_success( context, 0 );
+    syscall_populate_error64( context, ( size_t )-ETIME );
     return;
   }
   // add to timer
@@ -68,12 +68,12 @@ void syscall_timer_acquire( void* context ) {
     #if defined( PRINT_SYSCALL )
       DEBUG_OUTPUT( "Unable to acquire timer\r\n" )
     #endif
-    syscall_populate_error( context, ( size_t )-EAGAIN );
+    syscall_populate_error64( context, ( size_t )-EAGAIN );
     return;
   }
   // debug output
   #if defined( PRINT_SYSCALL )
-    DEBUG_OUTPUT( "item->id = %zu\r\n", item->id )
+    DEBUG_OUTPUT( "item->id = %"PRIu64"\r\n", item->id )
   #endif
   // return success by returning timer id
   syscall_populate_success64( context, item->id );
@@ -92,10 +92,15 @@ void syscall_timer_release( void* context ) {
   const uint64_t id = ( uint64_t )upper_id << 32 | lower_id;
   // debug output
   #if defined( PRINT_SYSCALL )
-    DEBUG_OUTPUT( "syscall_timer_release( %zu )\r\n", id )
+    DEBUG_OUTPUT( "syscall_timer_release( %"PRIu64" )\r\n", id )
   #endif
   // remove registered timer by id
   if ( ! timer_unregister_callback( id ) ) {
+    // debug output
+    #if defined( PRINT_SYSCALL )
+      DEBUG_OUTPUT( "No timer with id %"PRIu64" found\r\n", id )
+    #endif
+    // return error
     syscall_populate_error( context, ( size_t )-EAGAIN );
     return;
   }

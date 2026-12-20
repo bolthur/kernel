@@ -18,9 +18,13 @@
  */
 
 #include "queue.h"
+#include "process.h"
 #include "thread.h"
+#include "../panic.h"
+#include "../debug/debug.h"
 #include "../lib/inttypes.h"
 #include "../lib/stdlib.h"
+#include "../lib/assert.h"
 #if defined( PRINT_PROCESS )
   #include "../debug/debug.h"
 #endif
@@ -30,7 +34,6 @@ static queue_manager_t* queue_manager;
 /**
  * @fn int32_t queue_compare_vruntime_callback(const avl_node_t*, const avl_node_t*)
  * @brief Compare vruntime callback necessary for avl tree
- *
  * @param a node a
  * @param b node b
  * @return int32_t
@@ -42,25 +45,23 @@ static int32_t queue_compare_vruntime_callback(
   auto const thread_a = TASK_THREAD_GET_QUEUE_BLOCK( a );
   auto const thread_b = TASK_THREAD_GET_QUEUE_BLOCK( b );
   if ( thread_a->vruntime < thread_b->vruntime ) {
-    return -1;
+    return 1;
   }
   if ( thread_a->vruntime > thread_b->vruntime ) {
-    return 1;
-  }
-  if ( thread_a->id < thread_b->id ) {
     return -1;
   }
-  if ( thread_a->id > thread_b->id ) {
+  if ( thread_a->id < thread_b->id ) {
     return 1;
   }
-  // equal => return 0
+  if ( thread_a->id > thread_b->id ) {
+    return -1;
+  }
   return 0;
 }
 
 /**
  * @fn bool task_queue_init(void)
  * @brief Initialize task process manager
- *
  * @return queue_manager_t*
  */
  bool task_queue_init( void ) {
@@ -81,7 +82,7 @@ static int32_t queue_compare_vruntime_callback(
   }
   queue_manager->min_vruntime = 0;
   queue_manager->thread_count = 0;
-  return true;;
+  return true;
 }
 
 /**
@@ -102,6 +103,20 @@ void task_queue_destroy( void ) {
 }
 
 /**
+ * @fn void task_queue_adjust_weight(task_thread_t*, uint32_t)
+ * @brief Helper to adjust queue weight
+ * @param thread thread where weight changes
+ * @param new_weight new weight of the thread
+ */
+void task_queue_adjust_weight( task_thread_t* const thread, const uint32_t new_weight ) {
+  if ( ! queue_manager || ! thread || task_thread_current_thread == thread ) {
+    return;
+  }
+  queue_manager->total_weight -= thread->weight;
+  queue_manager->total_weight += new_weight;
+}
+
+/**
  * @fn task_thread_t* task_queue_dequeue(void)
  * @brief Wrapper to dequeue next task
  * @return
@@ -117,11 +132,14 @@ task_thread_t* task_queue_dequeue( void ) {
     return nullptr;
   }
   // remove it
-  avl_remove_by_node( queue_manager->thread_scheduling_tree, node );
-  // increment count
+  assert( avl_remove_by_node( queue_manager->thread_scheduling_tree, node ) );
+  // get task
+  auto const thread = TASK_THREAD_GET_QUEUE_BLOCK( node );
+  // decrement count and weight
   queue_manager->thread_count--;
+  queue_manager->total_weight -= thread->weight;
   // return thread block
-  return TASK_THREAD_GET_QUEUE_BLOCK( node );
+  return thread;
 }
 
 /**
@@ -152,10 +170,14 @@ void task_queue_dequeue_specific( task_thread_t* thread ) {
   if ( ! queue_manager || ! queue_manager->thread_scheduling_tree || ! thread ) {
     return;
   }
-  // remove node
-  avl_remove_by_node( queue_manager->thread_scheduling_tree, &thread->queue_node );
-  // increment count
-  queue_manager->thread_count--;
+  // handle not current thread
+  if ( task_thread_current_thread != thread ) {
+    // remove node
+    assert( avl_remove_by_node( queue_manager->thread_scheduling_tree, &thread->queue_node ) );
+    // decrement count
+    queue_manager->thread_count--;
+    queue_manager->total_weight -= thread->weight;
+  }
 }
 
 /**
@@ -164,15 +186,27 @@ void task_queue_dequeue_specific( task_thread_t* thread ) {
  * @param thread
  */
 void task_queue_enqueue( task_thread_t* thread ) {
+  // validate
   if ( ! queue_manager || ! queue_manager->thread_scheduling_tree || ! thread ) {
     return;
   }
+  // thread assertion
+  const bool thread_assertion = task_thread_current_thread != thread;
+  // debug output if assertion failed
+  #if defined( PRINT_PROCESS )
+    if ( ! thread_assertion ) {
+      DEBUG_OUTPUT( "Enqueue of %d failed, issued from %p\r\n", thread->process->id, ( void* )__builtin_return_address( 0 ) )
+    }
+  #endif
+  // assert not current thread
+  assert( thread_assertion );
   // prepare queue node
   avl_prepare_node( &thread->queue_node, thread->vruntime );
   // add to tree
-  avl_insert_by_node( queue_manager->thread_scheduling_tree, &thread->queue_node );
-  // increment count
+  assert( avl_insert_by_node( queue_manager->thread_scheduling_tree, &thread->queue_node ) );
+  // increment count and weight
   queue_manager->thread_count++;
+  queue_manager->total_weight += thread->weight;
 }
 
 /**
@@ -184,10 +218,17 @@ void task_queue_enqueue_blocked( task_thread_t* thread ) {
   if ( ! queue_manager || ! queue_manager->thread_wait_queue || ! thread ) {
     return;
   }
+  #if defined( PRINT_PROCESS )
+    DEBUG_OUTPUT( "Blocking %d from %p\r\n", thread->process->id, ( void* )__builtin_return_address( 0 ) )
+  #endif
   // push to blocked
-  list_push_back_data( queue_manager->thread_wait_queue, thread );
+  if ( ! list_lookup_data( queue_manager->thread_wait_queue, ( uintptr_t )thread ) ) {
+    assert( list_push_back_data( queue_manager->thread_wait_queue, ( uintptr_t )thread ) );
+  }
   // remove from scheduling tree
-  avl_remove_by_node( queue_manager->thread_scheduling_tree, &thread->queue_node );
+  if ( task_thread_current_thread != thread ) {
+    assert( avl_remove_by_node( queue_manager->thread_scheduling_tree, &thread->queue_node ) );
+  }
 }
 
 /**
@@ -200,13 +241,45 @@ void task_queue_dequeue_blocked( task_thread_t* thread ) {
     return;
   }
   // remove from blocked list
-  list_remove_data( queue_manager->thread_wait_queue, thread, true );
+  const bool removal_result = list_remove_data( queue_manager->thread_wait_queue, ( uintptr_t )thread, true );
+  // debug output if removal failed
+  #if defined( PRINT_PROCESS )
+    if ( ! removal_result ) {
+      DEBUG_OUTPUT( "Unblocking %d failed, issued from %p\r\n", thread->process->id, ( void* )__builtin_return_address( 0 ) )
+    }
+  #endif
+  assert( removal_result );
   // adjust vruntime for fair scheduling
   if ( thread->vruntime < queue_manager->min_vruntime ) {
-    // inactivity bonus
-    constexpr uint64_t bonus = 10000;
+    #if defined( PRINT_PROCESS )
+      DEBUG_OUTPUT( "vruntime = %lld\r\n", thread->vruntime )
+    #endif
+    // inactivity bonus => 1 timer interval
+    constexpr uint64_t bonus = 1000000ULL;
     // adjust vruntime
-    thread->vruntime = queue_manager->min_vruntime > bonus ? queue_manager->min_vruntime - bonus : 0;
+    const uint64_t vruntime = queue_manager->min_vruntime > bonus
+      ? queue_manager->min_vruntime - bonus : 0;
+    // adjust only if smaller to ensure that short executes don't take advantage
+    if ( thread->vruntime < vruntime ) {
+      thread->vruntime = vruntime;
+    }
+    #if defined( PRINT_PROCESS )
+      DEBUG_OUTPUT( "vruntime = %lld\r\n", thread->vruntime )
+    #endif
+    // for debugging only
+    #if defined( PRINT_PROCESS )
+      const task_thread_t* t = task_queue_peek();
+      if ( t ) {
+        DEBUG_OUTPUT( "peek->vruntime: %lld\r\n", t->vruntime )
+      }
+    #endif
+  }
+  // enqueue again in case it's not the current thread. This is necessary due to
+  // nested rpc where current thread could be blocked again during restore and
+  // unblocked immediately after since it is waiting for return and a possible
+  // dequeue is happening again
+  if ( task_thread_current_thread != thread ) {
+    task_queue_enqueue( thread );
   }
 }
 
@@ -255,4 +328,16 @@ void task_queue_update_min_vruntime( task_thread_t* current_thread ) {
   queue_manager->min_vruntime = queue_manager->min_vruntime > vruntime
     ? queue_manager->min_vruntime
     : vruntime;
+}
+
+/**
+ * @fn uint64_t task_queue_min_vruntime(void)
+ * @brief Function to get min vruntime
+ * @return
+ */
+uint64_t task_queue_min_vruntime( void ) {
+  if ( ! queue_manager || ! queue_manager->thread_wait_queue ) {
+    return 0;
+  }
+  return queue_manager->min_vruntime;
 }

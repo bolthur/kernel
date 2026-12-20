@@ -2,7 +2,7 @@
 
 It's important to us that you feel you can contribute towards the evolution of bolthur/kernel. This can take many forms: from helping to fix bugs or improve the docs, to adding in new features to the source. This guide should help you in making that process as smooth as possible.
 
-Before contributing, please read the [Code of Conduct](.github/CODE_OF_CONDUCT.md) which is adapted from [Contributor Covenant, version 1.4](https://www.contributor-covenant.org/version/1/4).
+Before contributing, please read the [Code of Conduct](.github/CODE_OF_CONDUCT.md) which is adapted from [Contributor Covenant, version 3.0](https://www.contributor-covenant.org/version/3/0).
 
 ## Reporting issues
 
@@ -57,7 +57,7 @@ Once all discussions have been completed, and the related issue is scheduled wit
 
 ## Contributor Code of Conduct
 
-[Code of Conduct](.github/CODE_OF_CONDUCT.md) is adapted from [Contributor Covenant, version 1.4](https://www.contributor-covenant.org/version/1/4)
+[Code of Conduct](.github/CODE_OF_CONDUCT.md) is adapted from [Contributor Covenant, version 3.0](https://www.contributor-covenant.org/version/3/0)
 
 ## Post scriptum
 

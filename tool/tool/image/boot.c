@@ -119,7 +119,7 @@ bool image_boot_copy_kernel( void ) {
  * @return
  */
 bool image_boot_copy_firmware( void ) {
-  char* firmware_name = firmware_get_name();
+  char* firmware_name = firmware_get_extract_name();
   if ( ! firmware_name ) {
     fprintf( stderr, "Unable to get firmware name\r\n" );
     return false;

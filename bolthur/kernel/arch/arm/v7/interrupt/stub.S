@@ -26,6 +26,7 @@
 
 EXPORT( interrupt_enable )
 interrupt_enable:
+  mrs r0, cpsr
   cpsie iaf
   bx lr
 
@@ -33,6 +34,11 @@ EXPORT( interrupt_disable )
 interrupt_disable:
   mrs r0, cpsr
   cpsid iaf
+  bx lr
+
+EXPORT( interrupt_restore )
+interrupt_restore:
+  msr cpsr_c, r0
   bx lr
 
 EXPORT( interrupt_enabled )

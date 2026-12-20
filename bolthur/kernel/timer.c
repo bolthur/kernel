@@ -23,9 +23,9 @@
 #include "lib/inttypes.h"
 #include "timer.h"
 #include "../library/collection/list/list.h"
-#include "rpc/backup.h"
 #include "rpc/generic.h"
 #include "debug/debug.h"
+#include "lib/stdint.h"
 #include "task/queue.h"
 #if defined( PRINT_TIMER )
   #include "debug/debug.h"
@@ -46,7 +46,7 @@ uint64_t timer_generate_id( void ) {
 }
 
 /**
- * @fn bool timer_insert(list_manager_t*, void*)
+ * @fn bool timer_insert(list_manager_t*, const uint64_t)
  * @brief Timer insert callback
  * @param list
  * @param data
@@ -54,22 +54,22 @@ uint64_t timer_generate_id( void ) {
  */
 static bool timer_insert(
   list_manager_t* list,
-  void* data
+  const uint64_t data
 ) {
   // push back if empty
   if ( list_empty( list ) ) {
     return list_push_back_data( list, data );
   }
   // get entry to add
-  auto const entry_to_add = ( timer_callback_entry_t* )data;
+  auto const entry_to_add = ( timer_callback_entry_t* )( ( uintptr_t )data );
   list_item_t* item = list->first;
   while ( item ) {
     // get pointer to current entry
-    auto const entry = ( timer_callback_entry_t* )item->data;
+    auto const entry = ( timer_callback_entry_t* )( ( uintptr_t )item->data );
     // debug output
     #if defined( PRINT_TIMER )
       DEBUG_OUTPUT(
-        "entry->expire = %zu, entry_to_add->expire = %zu\r\n",
+        "entry->expire = %"PRIu64", entry_to_add->expire = %"PRIu64"\r\n",
         entry->expire, entry_to_add->expire
       )
     #endif
@@ -82,7 +82,7 @@ static bool timer_insert(
   }
   // debug output
   #if defined( PRINT_TIMER )
-    DEBUG_OUTPUT( "list = %p, item = %p, data = %p\r\n", list, item, data )
+    DEBUG_OUTPUT( "list = %p, item = %p, data = %p\r\n", list, item, ( void* )( ( uintptr_t )data ) )
   #endif
   // in case there is an item to insert before, insert it
   if ( item ) {
@@ -99,31 +99,28 @@ static bool timer_insert(
  */
 static void timer_cleanup( list_item_t* item ) {
   // clear possible thread reference
-  const timer_callback_entry_t* entry = item->data;
+  auto const entry = ( const timer_callback_entry_t* )( ( uintptr_t )item->data );
   if ( entry->interruptable ) {
     entry->thread->interruptable_sleep_timer = nullptr;
   }
   // free if data is valid
   if ( item->data ) {
-    free( item->data );
+    free( ( void* )( ( uintptr_t )item->data ) );
   }
   // continue with default list cleanup
   list_default_cleanup( item );
 }
 
 /**
- * @fn int32_t timer_lookup(const list_item_t*, const void*)
+ * @fn int32_t timer_lookup(const list_item_t*, const uint64_t)
  * @brief lookup a timer
  * @param a
  * @param data
  * @return
  */
-static int32_t timer_lookup(
-  const list_item_t* a,
-  const void* data
-) {
-  const timer_callback_entry_t* entry = a->data;
-  return entry->id == ( size_t )data ? 0 : 1;
+static int32_t timer_lookup( const list_item_t* a, const uint64_t data ) {
+  auto const entry = ( const timer_callback_entry_t* )( ( uintptr_t )a->data );
+  return entry->id == data ? 0 : 1;
 }
 
 /**
@@ -168,7 +165,7 @@ timer_callback_entry_t* timer_register_callback(
   // generate id
   entry->id = timer_generate_id();
   // insert into ordered list
-  if ( ! list_insert_data( timer_list, entry ) ) {
+  if ( ! list_insert_data( timer_list, ( uintptr_t )entry ) ) {
     #if defined( PRINT_TIMER )
       DEBUG_OUTPUT( "Timer insert failed!\r\n" )
     #endif
@@ -188,51 +185,91 @@ timer_callback_entry_t* timer_register_callback(
  * @brief Unregister timer callback by id
  * @param id
  * @return
- * @todo fix id casting
  */
 bool timer_unregister_callback( const uint64_t id ) {
   // try to find item
-  list_item_t* item = list_lookup_data( timer_list, ( void* )( ( uint32_t )id ) );
+  list_item_t* item = list_lookup_data( timer_list, id );
   if ( ! item ) {
+    #if defined( PRINT_TIMER )
+      DEBUG_OUTPUT( "No timer found with id %"PRIu64"\r\n", id )
+    #endif
     return true;
   }
   // handle interruptable
-  const timer_callback_entry_t* entry = item->data;
+  auto const entry = ( const timer_callback_entry_t* )( ( uintptr_t )item->data );
   if ( entry->interruptable ) {
     entry->thread->interruptable_sleep_timer = nullptr;
   }
+  #if defined( PRINT_TIMER )
+    DEBUG_OUTPUT( "Clearing timer with id %"PRIu64"\r\n", id )
+  #endif
   // remove item
   return list_remove_item( timer_list, item, true );
 }
 
 /**
- * @fn void timer_handle_vruntime( uint64_t )
+ * @fn void timer_handle_vruntime(const void*)
  * @brief Function to handle vruntime update
- * @param ticks passed ticks
+ * @param context
  */
-void timer_handle_vruntime( const uint64_t ticks ) {
-  if ( ! task_thread_current_thread ) {
+void timer_handle_vruntime( const void* context ) {
+  // get possible next thread
+  auto const thread = task_queue_peek();
+  // handle no thread or no current thread
+  if ( ! thread || ! task_thread_current_thread ) {
+    // increase vruntime
+    timer_increase_vruntime( task_thread_current_thread );
+    // skip rest
+    return;
+  }
+  // assert not current thread
+  assert( thread != task_thread_current_thread );
+  // handle vruntime smaller than current one
+  if (
+    EVENT_ORIGIN_USER == event_determine_origin( context )
+    && thread->vruntime < task_thread_current_thread->vruntime
+  ) {
+    // schedule process
+    event_enqueue( EVENT_PROCESS );
+    // skip rest
     return;
   }
   // increase vruntime
-  task_thread_current_thread->vruntime += ticks * TASK_THREAD_NICE_LEVEL_0 / task_thread_current_thread->weight;
-  // get possible next thread
-  auto const thread = task_queue_peek();
-  if ( ! thread ) {
-    return;
-  }
-  assert( thread != task_thread_current_thread );
-  if ( thread->vruntime < task_thread_current_thread->vruntime ) {
-    // schedule process
-    event_enqueue( EVENT_PROCESS );
-  }
+  timer_increase_vruntime( task_thread_current_thread );
 }
 
 /**
- * @fn void timer_handle_callback(void)
- * @brief Handle expired timers
+ * @fn void timer_increase_vruntime( task_thread_t* )
+ * @brief Helper to increase vruntime
+ * @param thread thread to update vruntime of
  */
-void timer_handle_callback( void ) {
+void timer_increase_vruntime( task_thread_t* thread ) {
+  // handle no valid thread
+  if ( ! thread ) {
+    return;
+  }
+  // get nanoseconds now and delta to last exec
+  const uint64_t now = timer_get_nanoseconds();
+  const uint64_t delta_exec = now - thread->exec_start;
+  // handle 0
+  if ( 0 >= delta_exec ) {
+    return;
+  }
+  // set exec start
+  thread->exec_start = now;
+  // calculate vruntime and increase it
+  const uint128_t delta_vruntime = ( ( uint128_t )delta_exec * TASK_THREAD_NICE_LEVEL_0 ) / thread->weight;
+  thread->vruntime += ( uint64_t )delta_vruntime;
+  // update min vruntime
+  task_queue_update_min_vruntime( thread );
+}
+
+/**
+ * @fn void timer_handle_callback(const void*)
+ * @brief Handle expired timers
+ * @param context
+ */
+void timer_handle_callback( const void* context ) {
   // skip if list is empty
   if ( list_empty( timer_list ) ) {
     return;
@@ -242,7 +279,7 @@ void timer_handle_callback( void ) {
   list_item_t* current = timer_list->first;
   // loop through handles
   while( current ) {
-    auto const entry = ( timer_callback_entry_t* )current->data;
+    auto const entry = ( timer_callback_entry_t* )( ( uintptr_t )current->data );
     // debug output
     #if defined( PRINT_TIMER )
       DEBUG_OUTPUT( "id = %zu, tick = %zu, entry->expire = %zu, handled = %d\r\n",
@@ -254,18 +291,24 @@ void timer_handle_callback( void ) {
     }
     // debug output
     #if defined( PRINT_TIMER )
+      auto const peek = task_queue_peek();
       DEBUG_OUTPUT(
-        "rpc = %zu, thread = %p, thread->process = %p\r\n",
+        "rpc = %zu, id = %"PRIu64" thread = %p, thread->process = %p, handled = %d, vruntime = %"PRIu64" / %"PRIu64" / %"PRIu64"\r\n",
         entry->rpc,
+        entry->id,
         entry->thread,
-        entry->thread->process
+        entry->thread->process,
+        entry->handled,
+        entry->thread->vruntime,
+        task_queue_min_vruntime(),
+        peek ? peek->vruntime : ( uint64_t )0
       )
     #endif
     // raise rpc without data if not handled
     if ( ! entry->handled ) {
       // raise rpc
       rpc_backup_t* rpc = rpc_generic_raise(
-        entry->thread,
+        nullptr,
         entry->thread->process,
         entry->rpc,
         nullptr,
@@ -275,7 +318,8 @@ void timer_handle_callback( void ) {
         entry->id,
         true,
         false,
-        true
+        true,
+        context
       );
       // debug output
       #if defined( PRINT_TIMER )
@@ -285,19 +329,27 @@ void timer_handle_callback( void ) {
       if ( ! rpc ) {
         // debug output
         #if defined( PRINT_TIMER )
-          DEBUG_OUTPUT( "Unable to raise rpc\r\n" )
+          DEBUG_OUTPUT( "Unable to raise rpc for %d\r\n", entry->thread->process->id )
         #endif
         current = current->next;
         continue;
       }
-    } else if (
-        TASK_THREAD_STATE_READY == entry->thread->state
-        || TASK_THREAD_STATE_RPC_QUEUED == entry->thread->state
-    ) {
-      // remove from wait queue
-      task_queue_dequeue_blocked( entry->thread );
-      // add to scheduling
-      task_queue_enqueue( entry->thread );
+      // set try to switch to if not set or weight is smaller
+      if (
+        ! task_thread_try_switch_to
+        || task_thread_try_switch_to->weight < entry->thread->weight
+      ) {
+        if ( entry->thread != task_thread_current_thread ) {
+          task_thread_try_switch_to = entry->thread;
+        }
+      }
+      // in case we're executed from user and thread is not current thread trigger process
+      if (
+        EVENT_ORIGIN_USER == event_determine_origin( context )
+        && task_thread_try_switch_to
+      ) {
+        event_enqueue( EVENT_PROCESS );
+      }
     }
     // cache current and set to next
     list_item_t* to_remove = current;

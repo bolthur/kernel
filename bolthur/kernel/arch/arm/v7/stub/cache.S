@@ -217,3 +217,29 @@ finished:
   isb
   ldmfd sp!, { r4-r5, r7, r9-r11, lr }
   bx  lr
+
+EXPORT( cache_clean_mva )
+cache_clean_mva:
+  add r1, r0, r1
+  bic r0, r0, #63
+  dsb sy
+ 1:
+  mcr p15, 0, r0, c7, c10, 1
+  add r0, r0, #64
+  cmp r0, r1
+  blo 1b
+  dsb sy
+  bx lr
+
+EXPORT( cache_clean_invalidate_mva )
+cache_clean_invalidate_mva:
+  add r1, r0, r1
+  bic r0, r0, #63
+  dsb sy
+ 1:
+  mcr p15, 0, r0, c7, c14, 1
+  add r0, r0, #64
+  cmp r0, r1
+  blo 1b
+  dsb sy
+  bx lr
