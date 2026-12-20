@@ -136,37 +136,32 @@ __no_sanitize void kasan_poison_shadow(
     if ( kasan_shadow_memory_start == 0 ) {
       kasan_shadow_memory_start = ROUND_DOWN_TO_FULL_PAGE( shadow_start );
     }
-    // map it
-    for (
-      uintptr_t map_addr = ROUND_DOWN_TO_FULL_PAGE( shadow_start );
-      map_addr < shadow_end;
-      map_addr += PAGE_SIZE
-    ) {
-      // handle already mapped
-      if ( virt_is_mapped( map_addr ) ) {
-        continue;
-      }
-      // map it
-      assert( virt_map_address_random(
-        virt_current_kernel_context,
-        map_addr,
-        VIRT_MEMORY_TYPE_NORMAL,
-        VIRT_PAGE_TYPE_READ | VIRT_PAGE_TYPE_WRITE
-      ) );
-      // adjust end
-      kasan_shadow_memory_end = map_addr + PAGE_SIZE;
-    }
+    const uintptr_t map_addr = ROUND_DOWN_TO_FULL_PAGE( shadow_start );
+    assert( virt_map_address_range_random(
+      virt_current_kernel_context,
+      map_addr,
+      shadow_length,
+      VIRT_MEMORY_TYPE_NORMAL,
+      VIRT_PAGE_TYPE_READ | VIRT_PAGE_TYPE_WRITE
+    ) );
+    // adjust end
+    kasan_shadow_memory_end = map_addr + shadow_length;
   }
   memset( ( void* )shadow_start, val, shadow_length );
 }
 
 /**
- * @fn void kasan_unpoison_shadow(uintptr_t, size_t)
+ * @fn void kasan_unpoison_shadow(uintptr_t, size_t, bool)
  * @brief Wrapper to unpoison shadow address
  * @param address
  * @param size
+ * @param unmap
  */
-__no_sanitize void kasan_unpoison_shadow( const uintptr_t address, const size_t size ) {
+__no_sanitize void kasan_unpoison_shadow(
+  const uintptr_t address,
+  const size_t size,
+  const bool unmap
+) {
   kasan_poison_shadow(
     address,
     size & ~KASAN_SHADOW_MASK,
@@ -176,6 +171,22 @@ __no_sanitize void kasan_unpoison_shadow( const uintptr_t address, const size_t 
   if (size & KASAN_SHADOW_MASK) {
     auto const shadow = ( uint8_t* )KASAN_MEM_TO_SHADOW( address + size );
     *shadow = size & KASAN_SHADOW_MASK;
+  }
+  // handle unmap
+  if ( unmap ) {
+    const uintptr_t shadow_start = KASAN_MEM_TO_SHADOW( address );
+    const uintptr_t shadow_end = KASAN_MEM_TO_SHADOW( address + size - 1 ) + 1;
+    const size_t shadow_length = shadow_end - shadow_start;
+    // unmap it
+    const uintptr_t map_addr = ROUND_DOWN_TO_FULL_PAGE( shadow_start );
+    assert( virt_unmap_address_range(
+      virt_current_kernel_context,
+      map_addr,
+      shadow_length,
+      true
+    ) );
+    // adjust end
+    kasan_shadow_memory_end = map_addr;
   }
 }
 

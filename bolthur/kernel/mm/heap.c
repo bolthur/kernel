@@ -533,7 +533,7 @@ void* heap_sbrk( const intptr_t increment ) {
   ) {
     // sanitizer stuff => unpoison area
     #if defined( HAS_SANITIZER )
-      kasan_unpoison_shadow( addr, PAGE_SIZE );
+      kasan_unpoison_shadow( addr, PAGE_SIZE, true );
     #endif
     // unmap address
     if ( ! virt_unmap_address(

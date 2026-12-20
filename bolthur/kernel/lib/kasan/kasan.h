@@ -65,7 +65,7 @@ void kasan_bug_report( uintptr_t, size_t, uintptr_t, bool, uintptr_t );
 // poison and check memory
 uintptr_t kasan_get_poisoned_shadow_address( uintptr_t, size_t );
 void kasan_poison_shadow( uintptr_t, size_t, uint8_t, bool );
-void kasan_unpoison_shadow( uintptr_t, size_t );
+void kasan_unpoison_shadow( uintptr_t, size_t, bool );
 int kasan_check_memory( uintptr_t, size_t, bool, uintptr_t );
 
 // hook functions
