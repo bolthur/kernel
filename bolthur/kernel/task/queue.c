@@ -34,7 +34,6 @@ static queue_manager_t* queue_manager;
 /**
  * @fn int32_t queue_compare_vruntime_callback(const avl_node_t*, const avl_node_t*)
  * @brief Compare vruntime callback necessary for avl tree
- *
  * @param a node a
  * @param b node b
  * @return int32_t
@@ -63,7 +62,6 @@ static int32_t queue_compare_vruntime_callback(
 /**
  * @fn bool task_queue_init(void)
  * @brief Initialize task process manager
- *
  * @return queue_manager_t*
  */
  bool task_queue_init( void ) {
@@ -102,6 +100,20 @@ void task_queue_destroy( void ) {
     list_destruct( queue_manager->thread_wait_queue );
   }
   free( queue_manager );
+}
+
+/**
+ * @fn void task_queue_adjust_weight(task_thread_t*, uint32_t)
+ * @brief Helper to adjust queue weight
+ * @param thread thread where weight changes
+ * @param new_weight new weight of the thread
+ */
+void task_queue_adjust_weight( task_thread_t* const thread, const uint32_t new_weight ) {
+  if ( ! queue_manager || ! thread || task_thread_current_thread == thread ) {
+    return;
+  }
+  queue_manager->total_weight -= thread->weight;
+  queue_manager->total_weight += new_weight;
 }
 
 /**

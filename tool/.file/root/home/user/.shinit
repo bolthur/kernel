@@ -1,0 +1,29 @@
+# ~/.shinit: executed by dash for interactive shells.
+
+# Exit if not running interactively
+case $- in
+    *i*) ;;
+      *) return;;
+esac
+
+# Set a clean POSIX-compliant prompt (user@host:cwd$ )
+# Note: dash does not expand \u or \h; use command substitution or variables
+PS1="$(id -un)@$(uname -n):\$PWD\$ "
+export PS1
+
+# Enable vi or emacs line editing (dash supports 'set -o vi' or 'set -o emacs')
+set -o vi
+
+# Basic POSIX Aliases
+alias ll='ls -la'
+alias la='ls -A'
+alias l='ls -CF'
+alias grep='grep --color=auto'
+alias rm='rm -i'
+alias cp='cp -i'
+alias mv='mv -i'
+
+# POSIX-compliant helper function (no 'function' keyword)
+mkcd() {
+    mkdir -p "$1" && cd "$1" || return
+}

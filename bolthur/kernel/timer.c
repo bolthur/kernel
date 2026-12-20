@@ -249,7 +249,7 @@ void timer_increase_vruntime( task_thread_t* thread ) {
     return;
   }
   // get nanoseconds now and delta to last exec
-  const uint64_t now = timer_get_nano_seconds();
+  const uint64_t now = timer_get_nanoseconds();
   const uint64_t delta_exec = now - thread->exec_start;
   // handle 0
   if ( 0 >= delta_exec ) {
@@ -308,7 +308,7 @@ void timer_handle_callback( const void* context ) {
     if ( ! entry->handled ) {
       // raise rpc
       rpc_backup_t* rpc = rpc_generic_raise(
-        entry->thread,
+        nullptr,
         entry->thread->process,
         entry->rpc,
         nullptr,

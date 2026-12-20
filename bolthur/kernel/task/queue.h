@@ -38,6 +38,7 @@ typedef struct {
 
 bool task_queue_init( void );
 void task_queue_destroy( void );
+void task_queue_adjust_weight( task_thread_t*, uint32_t );
 task_thread_t* task_queue_dequeue( void );
 task_thread_t* task_queue_peek( void );
 void task_queue_dequeue_specific( task_thread_t* );

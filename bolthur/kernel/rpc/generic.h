@@ -24,7 +24,7 @@
 #include "../task/process.h"
 #include "../task/thread.h"
 
-#define MAILBOX_SIZE 0x1000
+#define MAILBOX_SIZE 0x2000
 
 typedef struct {
   /** @brief avl node */

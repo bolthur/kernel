@@ -254,8 +254,7 @@ bool framebuffer_init( const char* bootargs ) {
   request[ idx++ ] = 0x00048004;
   request[ idx++ ] = 8; // value buffer size (bytes)
   request[ idx++ ] = 8; // request + value length (bytes)
-  // FIXME: width and height multiplied by 2 for qemu framebuffer flipping
-  request[ idx++ ] = ( int32_t )physical_width; // * 2; // horizontal resolution
+  request[ idx++ ] = ( int32_t )physical_width; // horizontal resolution
   request[ idx++ ] = ( int32_t )physical_height * 2; // vertical resolution
   // set depth
   request[ idx++ ] = 0x00048005;

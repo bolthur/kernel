@@ -416,7 +416,7 @@ void interrupt_handle( const size_t num, const interrupt_type_t type, void* cont
       #endif
       // try to raise rpc without data
       const rpc_backup_t* rpc = rpc_generic_raise(
-        thread,
+        nullptr,
         block->external,
         num,
         nullptr,

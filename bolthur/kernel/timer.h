@@ -39,7 +39,6 @@ void timer_init( void );
 void timer_platform_init( void );
 uint32_t timer_get_frequency( void );
 uint32_t timer_get_interval( void );
-bool timer_missed_interrupt( void );
 
 uint64_t timer_generate_id( void );
 timer_callback_entry_t* timer_register_callback( task_thread_t*, size_t, uint64_t, bool );
@@ -48,7 +47,6 @@ void timer_handle_callback( const void* );
 void timer_handle_vruntime( const void* );
 void timer_increase_vruntime( task_thread_t* );
 uint64_t timer_get_current_tick_value( void );
-uint64_t timer_get_elapsed_since_last_interrupt( void );
-uint64_t timer_get_nano_seconds( void );
+uint64_t timer_get_nanoseconds( void );
 
 #endif

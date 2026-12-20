@@ -25,7 +25,7 @@
 #include "../server.h"
 #include "../task/thread.h"
 #include "../elf.h"
-#include "../cache.h"
+#include "../task/queue.h"
 #if defined( PRINT_SYSCALL )
   #include "../debug/debug.h"
 #endif
@@ -33,7 +33,6 @@
 /**
  * @fn void syscall_process_id(void*)
  * @brief return process id to calling thread
- *
  * @param context context of calling thread
  */
 void syscall_process_id( void* context ) {
@@ -54,7 +53,6 @@ void syscall_process_id( void* context ) {
 /**
  * @fn void syscall_process_parent_id(void*)
  * @brief return process id to calling thread
- *
  * @param context context of calling thread
  */
 void syscall_process_parent_id( void* context ) {
@@ -75,7 +73,6 @@ void syscall_process_parent_id( void* context ) {
 /**
  * @fn void syscall_process_parent_id(void*)
  * @brief return process id to calling thread
- *
  * @param context context of calling thread
  */
 void syscall_process_parent_by_id( void* context ) {
@@ -99,7 +96,6 @@ void syscall_process_parent_by_id( void* context ) {
 /**
  * @fn void syscall_process_exist(void*)
  * @brief return true if process is existing, else false
- *
  * @param context context of calling thread
  */
 void syscall_process_exist( void* context ) {
@@ -119,7 +115,6 @@ void syscall_process_exist( void* context ) {
 /**
  * @fn void syscall_process_exit(void*)
  * @brief exit calling process
- *
  * @param context context of calling thread
  */
 void syscall_process_exit( [[maybe_unused]] void* context ) {
@@ -137,7 +132,6 @@ void syscall_process_exit( [[maybe_unused]] void* context ) {
 /**
  * @fn void syscall_process_fork(void*)
  * @brief fork calling process
- *
  * @param context context of calling thread
  *
  * @todo set vfs fork rpc call
@@ -166,7 +160,6 @@ void syscall_process_fork( void* context ) {
 /**
  * @fn void syscall_process_replace(void*)
  * @brief replace existing executable image with new one
- *
  * @param context context of calling thread
  */
 void syscall_process_replace( void* context ) {
@@ -249,7 +242,6 @@ void syscall_process_replace( void* context ) {
 /**
  * @fn void syscall_thread_id(void*)
  * @brief return current thread id to calling thread
- *
  * @param context context of calling thread
  */
 void syscall_thread_id( void* context ) {
@@ -270,7 +262,6 @@ void syscall_thread_id( void* context ) {
 /**
  * @fn void syscall_thread_create(void*)
  * @brief create new thread
- *
  * @param context context of calling thread
  */
 void syscall_thread_create( void* context ) {
@@ -304,7 +295,6 @@ void syscall_thread_create( void* context ) {
 /**
  * @fn void syscall_thread_exit(void*)
  * @brief exit calling thread
- *
  * @param context context of calling thread
  */
 void syscall_thread_exit( [[maybe_unused]] void* context ) {
@@ -322,10 +312,6 @@ void syscall_thread_exit( [[maybe_unused]] void* context ) {
  * @param context
  */
 void syscall_thread_nice_level( void* context ) {
-  // debug output
-  #if defined( PRINT_SYSCALL )
-    DEBUG_OUTPUT( "thread exit called\r\n" )
-  #endif
   // handle invalid pid
   if ( task_thread_current_thread->process->id != SERVER_NICE_DAEMON_ID ) {
     syscall_populate_error( context, ( size_t )-ENOSYS );
@@ -335,6 +321,11 @@ void syscall_thread_nice_level( void* context ) {
   const pid_t pid = ( pid_t )syscall_get_parameter( context, 0 );
   const pid_t tid = ( pid_t )syscall_get_parameter( context, 1 );
   const int32_t nice_level = ( int32_t )syscall_get_parameter( context, 2 );
+  // debug output
+  #if defined( PRINT_SYSCALL )
+    DEBUG_OUTPUT( "syscall_thread_nice_level(%d, %d, %"PRId32")\r\n",
+      pid, tid, nice_level )
+  #endif
   // get process
   task_process_t* proc = task_process_get_by_id( pid );
   // handle not found
@@ -367,9 +358,13 @@ void syscall_thread_nice_level( void* context ) {
     syscall_populate_error( context, ( size_t )-EINVAL );
     return;
   }
-  // set new nice level and adjust weight
+  // cache new weight
+  const uint32_t new_weight = task_thread_priority_weight[ new_nice_level + 20 ];
+  // adjust queue weight
+  task_queue_adjust_weight( thread, new_weight );
+  // set nice level and weight
   thread->nice_level = new_nice_level;
-  thread->weight = task_thread_priority_weight[ thread->nice_level + 20 ];
+  thread->weight = new_weight;
   // return success
   syscall_populate_success( context, 0 );
 }

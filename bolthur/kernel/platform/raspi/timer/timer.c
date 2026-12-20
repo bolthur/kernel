@@ -94,21 +94,8 @@ static inline void timer_control( uint32_t control ) {
 }
 
 /**
- * @fn bool timer_missed_interrupt(void)
- * @brief Helper to check if timer interrupt was missed
- * @return
- */
-bool timer_missed_interrupt( void ) {
-  const uint64_t counter = timer_get_current_tick_value();
-  const uint64_t compare = timer_get_compare_value();
-  const uint64_t interval = timer_get_interval() / 20;
-  return counter >= compare + interval;
-}
-
-/**
  * @fn void timer_clear(void*)
  * @brief Clear timer callback
- *
  * @param context
  */
 static void timer_clear( void* context ) {
@@ -160,7 +147,6 @@ void timer_platform_init( void ) {
 /**
  * @fn uint32_t timer_get_frequency(void)
  * @brief Helper to get timer frequency
- *
  * @return
  */
 uint32_t timer_get_frequency( void ) {
@@ -176,7 +162,6 @@ uint32_t timer_get_frequency( void ) {
 /**
  * @fn uint32_t timer_get_interval(void)
  * @brief Helper to get timer interval
- *
  * @return
  */
 uint32_t timer_get_interval( void ) {
@@ -184,20 +169,11 @@ uint32_t timer_get_interval( void ) {
 }
 
 /**
- * @fn uint64_t timer_get_elapsed_since_last_interrupt(void)
- * @brief Get elapsed ticks since last interrupt
+ * @fn uint64_t timer_get_nanoseconds(void)
+ * @brief Method to get timer nanoseconds
  * @return
  */
-uint64_t timer_get_elapsed_since_last_interrupt( void ) {
-  return timer_get_current_tick_value() - previous_timer_tick;
-}
-
-/**
- * @fn uint64_t timer_get_nano_seconds(void)
- * @brief Method to get timer nano seconds
- * @return
- */
-uint64_t timer_get_nano_seconds( void ) {
+uint64_t timer_get_nanoseconds( void ) {
   const uint64_t freq = timer_get_frequency();
   const uint64_t ticks = timer_get_current_tick_value();
   const uint128_t extended_nanoseconds = ( ( uint128_t ) ticks * 1000000000 ) / freq;

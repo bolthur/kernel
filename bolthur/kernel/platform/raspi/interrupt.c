@@ -176,7 +176,7 @@ void interrupt_handle_possible( void* context, const bool fast ) {
   const uint32_t irq_source = io_in32( peripheral_base_get( PERIPHERAL_LOCAL ) + 0x60 );
   const uint32_t fiq_source = io_in32( peripheral_base_get( PERIPHERAL_LOCAL ) + 0x70 );
   // handle not fast and timer match
-  if ( ! fast && ( irq_source & ARM_CORE0_TIMER_MATCH || timer_missed_interrupt() ) ) {
+  if ( ! fast && ( irq_source & ARM_CORE0_TIMER_MATCH ) ) {
     interrupt_handle(
       ARM_CORE0_TIMER_INTERRUPT,
       INTERRUPT_NORMAL,
