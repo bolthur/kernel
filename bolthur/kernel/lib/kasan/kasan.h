@@ -73,9 +73,6 @@ void* kasan_realloc_hook( void*, size_t, size_t );
 void* kasan_aligned_alloc_hook( size_t, size_t );
 void kasan_free_hook( void* );
 
-// init
-void kasan_init( void );
-
 // asan functions
 void __asan_store1_noabort( uintptr_t );
 void __asan_store2_noabort( uintptr_t );

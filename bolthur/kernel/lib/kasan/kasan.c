@@ -213,20 +213,6 @@ __no_sanitize __no_stack_protector int kasan_check_memory(
   return 0;
 }
 
-/**
- * @fn void kasan_init(void)
- * @brief Kasan init method
- */
-void kasan_init( void ) {
-  // poison heap
-  kasan_poison_shadow(
-    HEAP_START,
-    HEAP_MIN_SIZE,
-    ASAN_SHADOW_RESERVED_MAGIC,
-    true
-  );
-}
-
 __no_stack_protector void __asan_handle_no_return( void ) {}
 
 __no_stack_protector void __asan_store1_noabort( const uintptr_t address ) {

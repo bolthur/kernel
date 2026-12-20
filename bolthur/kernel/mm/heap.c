@@ -28,7 +28,6 @@
 #include "../mm/virt.h"
 #include "../mm/heap.h"
 #include "../panic.h"
-#include "../debug/debug.h"
 #if defined( HAS_SANITIZER )
   #include "../lib/kasan/kasan.h"
 #endif
@@ -41,7 +40,7 @@ void* dlrealloc( void*, size_t );
 /**
  * @brief Kernel heap
  */
-heap_manager_t* kernel_heap = nullptr;
+static heap_manager_t* kernel_heap = nullptr;
 
 /**
  * @fn bool heap_init_get(void)
@@ -86,32 +85,7 @@ void heap_init( const heap_init_state_t state ) {
   // handle normal heap init
   if ( HEAP_INIT_NORMAL == state ) {
     // assert kernel heap existence
-    assert( kernel_heap )
-    // allocate space for sbrk
-    for (
-      uintptr_t addr = HEAP_START;
-      addr < HEAP_START + HEAP_MIN_SIZE;
-      addr += PAGE_SIZE
-    ) {
-      // debug output
-      #if defined( PRINT_MM_HEAP )
-        DEBUG_OUTPUT( "Map %#"PRIxPTR" with random physical address\r\n", addr )
-      #endif
-      // map address
-      assert( virt_map_address_random(
-        virt_current_kernel_context,
-        addr,
-        VIRT_MEMORY_TYPE_NORMAL,
-        VIRT_PAGE_TYPE_READ | VIRT_PAGE_TYPE_WRITE
-      ) )
-    }
-    // init kasan
-    #if defined( HAS_SANITIZER )
-      #if defined( PRINT_MM_HEAP )
-        DEBUG_OUTPUT( "Initializing kasan\r\n" )
-      #endif
-      kasan_init();
-    #endif
+    assert( kernel_heap );
     // set state
     kernel_heap->state = state;
     // skip rest
@@ -120,7 +94,7 @@ void heap_init( const heap_init_state_t state ) {
 
   // start and end of early init
   uintptr_t start = ( uintptr_t )__builtin_assume_aligned( &__initial_heap_start, 0x1000);
-  uintptr_t end = ( uintptr_t )__builtin_assume_aligned( &__initial_heap_end, 0x1000);
+  const uintptr_t end = ( uintptr_t )__builtin_assume_aligned( &__initial_heap_end, 0x1000);
   // assert structure to be invalid
   assert( ! kernel_heap )
 
@@ -130,8 +104,7 @@ void heap_init( const heap_init_state_t state ) {
   memset( kernel_heap, 0, sizeof( heap_manager_t ) );
 
   // place first block directly behind manager
-  heap_block_t* block = ( heap_block_t* )(
-    start + sizeof( heap_manager_t ) );
+  auto const block = ( heap_block_t* )( start + sizeof( heap_manager_t ) );
   // clear out space
   memset( block, 0, sizeof( heap_block_t ) );
 
@@ -265,7 +238,7 @@ void* heap_allocate( const size_t alignment, const size_t size ) {
       DEBUG_OUTPUT( "current->address = %#"PRIxPTR"!\r\n", current->address )
     #endif
     // save alignment result
-    uintptr_t alignment_result = current->address % alignment;
+    const uintptr_t alignment_result = current->address % alignment;
     // handle case that no alignment adjustment is necessary
     if ( 0 == alignment_result ) {
       break;
@@ -287,7 +260,7 @@ void* heap_allocate( const size_t alignment, const size_t size ) {
     #if defined( PRINT_MM_HEAP )
       DEBUG_OUTPUT( "next_address = %#"PRIxPTR"!\r\n", next_address )
     #endif
-    uintptr_t alignment_offset = next_address - current->address;
+    const uintptr_t alignment_offset = next_address - current->address;
     // debug output
     #if defined( PRINT_MM_HEAP )
       DEBUG_OUTPUT( "alignment = %#zx!\r\n", alignment )
@@ -329,7 +302,7 @@ void* heap_allocate( const size_t alignment, const size_t size ) {
   current->next = current->previous = nullptr;
 
   // handle alignment
-  uintptr_t alignment_result = current->address % alignment;
+  const uintptr_t alignment_result = current->address % alignment;
   if ( alignment_result ) {
     // debug output
     #if defined( PRINT_MM_HEAP )
@@ -358,7 +331,7 @@ void* heap_allocate( const size_t alignment, const size_t size ) {
       DEBUG_OUTPUT( "size = %#zx!\r\n", size )
     #endif
     // new block with proper alignment
-    auto new_block = ( heap_block_t* )( ( uintptr_t )current->address + alignment_offset );
+    auto const new_block = ( heap_block_t* )( ( uintptr_t )current->address + alignment_offset );
     // prepare new block
     new_block->address = ( uintptr_t )new_block + sizeof( *new_block );
     new_block->size = current->size - alignment_offset;
@@ -390,7 +363,7 @@ void* heap_allocate( const size_t alignment, const size_t size ) {
 
   // check whether split is possible
   if ( current->size > size + sizeof( *current ) ) {
-    auto new_block = ( heap_block_t* )( current->address + size );
+    auto const new_block = ( heap_block_t* )( current->address + size );
     // set size and address of new block
     new_block->size = current->size - size - sizeof( *new_block );
     new_block->address = ( uintptr_t )new_block + sizeof( *new_block );
@@ -492,7 +465,6 @@ void heap_free( void* addr ) {
 void* heap_sbrk( const intptr_t increment ) {
   static uint8_t* heap_end = nullptr;
   static uint8_t* max_heap = nullptr;
-  static uint8_t* min_heap = nullptr;
   // handle no virtual memory manager
   if (
     ! virt_init_get()
@@ -502,6 +474,9 @@ void* heap_sbrk( const intptr_t increment ) {
     // return error
     return ( void* )-1;
   }
+  #if defined( PRINT_MM_HEAP )
+    DEBUG_OUTPUT( "increment = %"PRIxPTR"\r\n", increment )
+  #endif
   // initialize on first run
   if ( ! heap_end ) {
     // debug output
@@ -509,36 +484,26 @@ void* heap_sbrk( const intptr_t increment ) {
       DEBUG_OUTPUT( "sbrk init ( first call )!\r\n" )
     #endif
     heap_end = ( uint8_t* )HEAP_START;
-    min_heap = ( uint8_t* )( HEAP_START + HEAP_MIN_SIZE );
     max_heap = ( uint8_t* )( HEAP_START + HEAP_MAX_SIZE );
   }
-  // handle decrease
-  if ( 0 > increment ) {
-    PANIC( "sbrk doesn't support negative values!" )
+  // handle 0 => return current heap end
+  if ( 0 == increment ) {
+    return heap_end;
   }
   // save previous heap end
   uint8_t* prev_heap_end = heap_end;
-  // increment
+  // increment or decrement
   heap_end += increment;
-  // handle max reached
-  if ( heap_end >= min_heap ) {
-    // debug output
-    #if defined( PRINT_MM_HEAP )
-      DEBUG_OUTPUT( "Try to extend heap area with size %#"PRIxPTR"\r\n", increment )
-      DEBUG_OUTPUT( "heap_end = %p, min_heap = %p\r\n", ( void* )heap_end, ( void* )min_heap )
-    #endif
+  // handle increment
+  if ( increment > 0 ) {
     // handle max reached
     if ( heap_end >= max_heap ) {
       PANIC( "Kernel heap ran out of space!" )
     }
-    // transform max heap to uintptr_t
-    uintptr_t min_heap_extend = ( uintptr_t )min_heap;
-    // reset heap end
-    heap_end = prev_heap_end;
-    // extend heap space
+    // extend heap
     for (
-      uintptr_t addr = min_heap_extend;
-      addr < min_heap_extend + ( uintptr_t )increment;
+      uintptr_t addr = ( uintptr_t )prev_heap_end;
+      addr < ( uintptr_t )heap_end;
       addr += PAGE_SIZE
     ) {
       // map address
@@ -553,21 +518,35 @@ void* heap_sbrk( const intptr_t increment ) {
         #endif
         return ( void* )-1;
       }
-      // sanitizer stuff
+      // sanitizer stuff => poison area
       #if defined( HAS_SANITIZER )
-        // poison area
         kasan_poison_shadow( addr, PAGE_SIZE, ASAN_SHADOW_RESERVED_MAGIC, true );
       #endif
-      // update max heap address
-      min_heap += PAGE_SIZE;
     }
-    // debug output
-    #if defined( PRINT_MM_HEAP )
-      DEBUG_OUTPUT( "max_heap = %p\r\n", max_heap )
+    return prev_heap_end;
+  }
+  // shrink heap
+  for (
+    uintptr_t addr = ( uintptr_t )heap_end;
+    addr < ( uintptr_t )prev_heap_end;
+    addr += PAGE_SIZE
+  ) {
+    // sanitizer stuff => unpoison area
+    #if defined( HAS_SANITIZER )
+      kasan_unpoison_shadow( addr, PAGE_SIZE );
     #endif
-    // try again
-    return heap_sbrk( increment );
+    // unmap address
+    if ( ! virt_unmap_address(
+      virt_current_kernel_context,
+      addr,
+      true
+    ) ) {
+      #if defined( PRINT_MM_HEAP )
+        DEBUG_OUTPUT( "Map of address %"PRIxPTR" failed\r\n", addr )
+      #endif
+      return ( void* )-1;
+    }
   }
   // return previous heap end
-  return prev_heap_end;
+  return heap_end;
 }

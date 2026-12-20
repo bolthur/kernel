@@ -554,6 +554,8 @@ MAX_RELEASE_CHECK_RATE   default: 4095 unless not HAVE_MMAP
 #define NO_MALLOC_STATS 1
 #define USE_DL_PREFIX
 #define MALLOC_FAILURE_ACTION PANIC( "MALLOC FAILED!" )
+#define DEFAULT_GRANULARITY ( 4 * 1024 )
+#define DEFAULT_TRIM_THRESHOLD ( 32 * 1024 )
 
 /* Version identifier to allow people to support multiple versions */
 #ifndef DLMALLOC_VERSION
