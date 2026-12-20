@@ -22,6 +22,8 @@
 
 bool firmware_load( void );
 char* firmware_get_name( void );
+char* firmware_get_extract_name( void );
 char* firmware_get_url( void );
+char* firmware_get_version( void );
 
 #endif

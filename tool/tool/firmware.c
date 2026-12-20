@@ -24,12 +24,39 @@
 #include <limits.h>
 #include <sys/stat.h>
 #include <string.h>
+#include <assert.h>
 #include <archive.h>
 #include <archive_entry.h>
 #include <curl/curl.h>
+#include <ini.h>
 #include "firmware.h"
 #include "global.h"
 #include "path.h"
+
+/**
+ * @brief Firmware version
+ */
+static char* firmware_version = nullptr;
+
+/**
+ * @brief Firmware name
+ */
+static char* firmware_name = nullptr;
+
+/**
+ * @brief Firmware url
+ */
+static char* firmware_url = nullptr;
+
+/**
+ * @brief Firmware load name
+ */
+static char* firmware_load_name = nullptr;
+
+/**
+ * @brief Firmware extract name
+ */
+static char* firmware_extract = nullptr;
 
 /**
  * @brief CURL callback
@@ -91,6 +118,145 @@ static void prepend_destination( struct archive_entry* entry, const char* dest_d
 }
 
 /**
+ * @brief ini parser callback
+ * @param user_ptr
+ * @param section
+ * @param name
+ * @param value
+ * @return
+ */
+static int config_handler(
+  [[maybe_unused]] void* user_ptr,
+  const char* section,
+  const char* name,
+  const char* value
+) {
+  // only firmware section is supported
+  if ( 0 != strcmp( section, "firmware" ) ) {
+    return 1;
+  }
+  // handle possible keys
+  if ( 0 == strcmp( name, "version" ) ) {
+    firmware_version = strdup( value );
+  } else if ( 0 == strcmp( name, "name" ) ) {
+    firmware_name = strdup( value );
+  } else if ( 0 == strcmp( name, "path" ) ) {
+    firmware_url = strdup( value );
+  } else if ( 0 == strcmp( name, "load" ) ) {
+    firmware_load_name = strdup( value );
+  } else if ( 0 == strcmp( name, "extract" ) ) {
+    firmware_extract = strdup( value );
+  }
+  // return 1
+  return 1;
+}
+
+/**
+ * @brief Helper to unload firmware
+ */
+static void unload_firmware( void ) {
+  if ( firmware_version ) {
+    free( firmware_version );
+  }
+  if ( firmware_name ) {
+    free( firmware_name );
+  }
+  if ( firmware_url ) {
+    free( firmware_url );
+  }
+  if ( firmware_load_name ) {
+    free( firmware_load_name );
+  }
+  if ( firmware_extract ) {
+    free( firmware_extract );
+  }
+}
+
+/**
+ * @brief Helper to load firmware data from ini
+ * @return
+ */
+static bool load_firmware_data( void ) {
+  // handle already loaded
+  if ( firmware_version || firmware_name || firmware_url || firmware_load_name || firmware_extract ) {
+    return true;
+  }
+  // register atexit function
+  if ( atexit( unload_firmware ) ) {
+    fprintf( stderr, "Could not initialize unload firmware.\r\n" );
+    return false;
+  }
+  // parse firmware
+  if ( 0 > ini_parse( firmware_path, config_handler, nullptr ) ) {
+    return false;
+  }
+  // assert everything loaded
+  assert( firmware_version && firmware_name && firmware_url && firmware_load_name && firmware_extract );
+  // return success
+  return true;
+}
+
+/**
+ * @brief Function to get firmware name
+ * @return
+ */
+char* firmware_get_name( void ) {
+  if ( ! load_firmware_data() || ! firmware_name ) {
+    return nullptr;
+  }
+  return strdup( firmware_name );
+}
+
+/**
+ * @brief Helper to get firmware extract name
+ * @return
+ */
+char* firmware_get_extract_name( void ) {
+  if ( ! load_firmware_data() || ! firmware_extract || ! firmware_version ) {
+    return nullptr;
+  }
+  char buffer[ 128 ] = { 0 };
+  if ( -1 == sprintf( buffer, firmware_extract, firmware_version ) ) {
+    return nullptr;
+  }
+  return strdup( buffer );
+}
+
+/**
+ * @brief Function to get firmware url
+ * @return
+ */
+char* firmware_get_url( void ) {
+  if ( ! load_firmware_data() || ! firmware_url || ! firmware_load_name || ! firmware_version ) {
+    fprintf( stderr, "%p / %p / %p", firmware_url, firmware_load_name, firmware_version );
+    return nullptr;
+  }
+  // build name locally
+  char buffer[ 256 ] = { 0 };
+  if ( -1 == sprintf( buffer, firmware_load_name, firmware_version ) ) {
+    return nullptr;
+  }
+  // build url
+  char url[ 512 ] = { 0 };
+  if ( -1 == sprintf( url, firmware_url, buffer ) ) {
+    return nullptr;
+  }
+  // return url with strdup
+  return strdup( url );
+}
+
+/**
+ * @brief Helper to get firmware version
+ * @return firmware version
+ */
+char* firmware_get_version( void ) {
+  if ( ! load_firmware_data() || ! firmware_version ) {
+    return nullptr;
+  }
+  return strdup( firmware_version );
+}
+
+/**
  * @brief Helper to load firmware
  * @return
  */
@@ -107,10 +273,34 @@ bool firmware_load( void ) {
     mkdir( cache_dir, 0777 );
   }
   // out file
-  char* out_file = path_join( cache_dir, "firmware.tar.gz" );
+  char* out_firmware_name = firmware_get_name();
+  if ( ! out_firmware_name ) {
+    fprintf( stderr, "Unable to get firmware name\r\n" );
+    free( cache_dir );
+    return false;
+  }
+  char* out_firmware_version = firmware_get_version();
+  if ( ! out_firmware_version ) {
+    fprintf( stderr, "Unable to get firmware version\r\n" );
+    free( cache_dir );
+    free( out_firmware_name );
+    return false;
+  }
+  char buffer[ 128 ] = { 0 };
+  if ( -1 == sprintf( buffer, out_firmware_name, out_firmware_version ) ) {
+    fprintf( stderr, "Unable to build firmware name\r\n" );
+    free( cache_dir );
+    free( out_firmware_name );
+    return false;
+  }
+  free( out_firmware_name );
+  free( out_firmware_version );
+  char* out_file = path_join( cache_dir, buffer );
   if ( ! out_file ) {
     fprintf( stderr, "path_join() failed\r\n" );
     free( cache_dir );
+    free( out_firmware_name );
+    free( out_firmware_version );
     return false;
   }
   // out path
@@ -121,37 +311,45 @@ bool firmware_load( void ) {
     free( out_file );
     return false;
   }
-  char* firmware_url = firmware_get_url();
-  if ( ! firmware_url ) {
+  // check for existence
+  if ( access( out_path, F_OK ) ) {
+    mkdir( cache_dir, 0777 );
+  }
+  char* url = firmware_get_url();
+  if ( ! url ) {
     fprintf( stderr, "Unable to get firmware url\r\n" );
     free( cache_dir );
     free( out_file );
     free( out_path );
     return false;
   }
-  fprintf( stdout, "[1/2] Loading firmware %s\r\n", firmware_url );
+  fprintf( stdout, "[1/2] Loading firmware %s\r\n", url );
   if ( 0 != access( out_file, F_OK ) ) {
     // initialize curl
     CURL* curl = curl_easy_init();
     if ( ! curl ) {
+      remove( out_file );
       fprintf( stderr, "curl_easy_init() failed\r\n" );
       free( cache_dir );
       free( out_file );
       free( out_path );
+      free( url );
       return false;
     }
     // open target file
     FILE* fp = fopen( out_file, "wb" );
     if ( ! fp ) {
+      remove( out_file );
       fprintf( stderr, "fopen() failed\r\n" );
       free( cache_dir );
       free( out_file );
       free( out_path );
+      free( url );
       curl_easy_cleanup( curl );
       return false;
     }
     // set curl options
-    curl_easy_setopt( curl, CURLOPT_URL, firmware_url );
+    curl_easy_setopt( curl, CURLOPT_URL, url );
     curl_easy_setopt( curl, CURLOPT_WRITEFUNCTION, curl_write_data );
     curl_easy_setopt( curl, CURLOPT_WRITEDATA, fp );
     curl_easy_setopt( curl, CURLOPT_FOLLOWLOCATION, 1L );
@@ -161,15 +359,17 @@ bool firmware_load( void ) {
     curl_easy_cleanup( curl );
     fclose( fp );
     if ( res != CURLE_OK ) {
-      fprintf( stderr, "curl_easy_perform() failed\r\n" );
+      remove( out_file );
+      fprintf( stderr, "curl_easy_perform() failed: %s\r\n", curl_easy_strerror( res ) );
       free( cache_dir );
       free( out_file );
       free( out_path );
+      free( url );
       return false;
     }
   }
   // free url again
-  free( firmware_url );
+  free( url );
   fprintf( stdout, "[2/2] Extracting firmware %s to %s\r\n", out_file, out_path );
   if ( 0 != access( out_path, F_OK ) ) {
     struct archive_entry *entry;
