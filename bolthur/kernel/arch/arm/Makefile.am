@@ -16,3 +16,11 @@ libarm_la_SOURCES = \
   io.c \
   stack.c \
   yield.c
+
+if PAGING_HAS_LPAE
+  libarm_la_SOURCES += \
+    mm/virt/long.c
+else
+  libarm_la_SOURCES += \7
+    mm/virt/short.c
+endif
